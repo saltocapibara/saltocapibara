@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tarta Infinita</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--ink:#3a2214;--cream:#fff4e2;--acc:#d9473b}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#241a3a;color:#fff;font:16px/1.5 Fredoka,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+canvas{position:fixed;inset:0;display:block;width:100%;height:100%;touch-action:none}
+.top{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 12px) 14px 0;display:flex;justify-content:space-between;align-items:center;pointer-events:none;text-shadow:0 1px 4px rgba(40,20,10,.45)}
+.top b{font-weight:600;font-size:18px}
+#best{font-size:15px;opacity:.95}
+#mute{pointer-events:auto;width:44px;height:44px;border:0;border-radius:50%;background:rgba(255,244,226,.9);color:var(--ink);font:600 13px Fredoka,sans-serif;cursor:pointer}
+#mute:focus-visible,button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#score{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) + 58px);text-align:center;font-size:68px;font-weight:700;line-height:1;pointer-events:none;text-shadow:0 3px 10px rgba(40,20,10,.45)}
+#combo{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 136px);transform:translateX(-50%);background:var(--acc);color:#fff;border-radius:999px;padding:5px 14px;font-weight:600;font-size:15px;white-space:nowrap;pointer-events:none;box-shadow:0 3px 0 rgba(0,0,0,.18);transition:opacity .2s}
+#combo.off{opacity:0}
+#combo i{font-style:normal;letter-spacing:2px;margin-left:6px}
+#ov{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 22px);transform:translateX(-50%);width:min(420px,calc(100% - 28px));background:var(--cream);color:var(--ink);border-radius:22px;padding:20px 22px 22px;text-align:center;box-shadow:0 10px 0 rgba(0,0,0,.18),0 20px 50px rgba(0,0,0,.3)}
+#ov.off{display:none}
+#ov h1{margin:0;font-size:40px;line-height:1.05;font-weight:700;color:#8a3b22}
+#ov p{margin:8px 0 0;font-size:16px}
+#ov .rec{font-weight:600;color:var(--acc)}
+#go{margin-top:14px;min-height:48px;padding:0 30px;border:0;border-radius:999px;background:var(--acc);color:#fff;font:600 19px Fredoka,sans-serif;cursor:pointer;box-shadow:0 4px 0 #9b2a22}
+#go:active{transform:translateY(2px);box-shadow:0 2px 0 #9b2a22}
+.keys{font-size:13px;opacity:.75;margin-top:10px}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Torre de tarta"></canvas>
+<div class="top"><b>Tarta Infinita</b><span id="best">Récord 0</span><button id="mute" aria-label="Sonido">Son</button></div>
+<div id="score">0</div>
+<div id="combo" class="off"></div>
+<div id="ov">
+  <h1 id="ovT">Tarta Infinita</h1>
+  <p id="ovP">Suelta cada capa encima de la anterior. Lo que sobresale se corta. Clava tres seguidas y la capa vuelve a crecer.</p>
+  <p id="ovR" class="rec"></p>
+  <button id="go">Empezar</button>
+  <div class="keys">Toca la pantalla, haz clic o pulsa espacio o flecha derecha</div>
+</div>
+<script>
+{
+const cv=document.getElementById('c'),g=cv.getContext('2d'),$=id=>document.getElementById(id);
+const B=150,LH=30,C=Math.cos(Math.PI/6),S=.5,R=B*1.3,GROW=3;
+const PAL=[[34,62,62],[352,66,74],[22,42,40],[46,82,64],[38,58,82],[28,66,52],[8,58,64]];
+const SKY=[[0,[126,182,217],[246,228,196]],[20,[233,140,107],[248,204,146]],[45,[64,52,110],[176,104,128]],[75,[14,16,48],[40,42,92]]];
+const STARS=Array.from({length:90},()=>[Math.random(),Math.random(),Math.random()*1.4+.4]);
+let W=0,H=0,sc=1,scT=1,camY=0,camT=0,ay=.42,ayT=.42;
+let stack=[],cur=null,deb=[],fx=[],mode='ready',score=0,combo=0,best=0,overAt=0,muted=false,last=0;
+try{best=+localStorage.getItem('tarta-best')||0;muted=localStorage.getItem('tarta-mute')==='1'}catch(e){}
+
+const baseScale=()=>Math.max(.5,Math.min(1.35,W/560,H/760));
+function resize(){const d=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=Math.round(W*d);cv.height=Math.round(H*d);g.setTransform(d,0,0,d,0,0);if(mode!=='over')scT=baseScale()}
+addEventListener('resize',resize);
+
+const topL=()=>stack[stack.length-1];
+function reset(){stack=[{x:-B/2,z:-B/2,w:B,d:B,c:0}];deb=[];fx=[];score=0;combo=0;spawn();hud()}
+function spawn(){const t=topL(),n=stack.length,ax=n%2?'x':'z',s=Math.random()<.5?-1:1;cur={x:t.x,z:t.z,w:t.w,d:t.d,c:n,ax,off:s*R,dir:-s};cur[ax]=t[ax]+cur.off}
+const speed=()=>Math.min(150+stack.length*6,470);
+
+let ac;
+function snd(f,d=.12,type='triangle',v=.14,at=0){if(muted)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const t=ac.currentTime+at,o=ac.createOscillator(),gn=ac.createGain();o.type=type;o.frequency.value=f;gn.gain.setValueAtTime(v,t);gn.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(gn).connect(ac.destination);o.start(t);o.stop(t+d)}catch(e){}}
+const PENTA=[0,2,4,7,9];
+const note=i=>392*2**((Math.floor(i/5)*12+PENTA[i%5])/12);
+
+function drop(){
+  const t=topL(),ax=cur.ax,k=ax==='x'?'w':'d',p=cur[ax],q=t[ax],size=cur[k],dl=p-q,y=stack.length*LH;
+  if(Math.abs(dl)<=Math.max(3,size*.035)){
+    cur[ax]=q;combo++;
+    let grew=false;
+    if(combo>=GROW){const [ga,gk]=cur[k]<B?[ax,k]:ax==='x'?['z','d']:['x','w'];if(cur[gk]<B){const ns=Math.min(B,cur[gk]+B*.1);cur[ga]-=(ns-cur[gk])/2;cur[gk]=ns;grew=true}}
+    fx.push({ring:1,x:cur.x,z:cur.z,w:cur.w,d:cur.d,y:y+LH,t:0});
+    fx.push({txt:grew?'¡Crece!':combo>1?'¡Perfecto! ×'+combo:'¡Perfecto!',y:y+LH,t:0});
+    snd(note(Math.min(combo-1,12)),.25,'triangle',.16);
+    if(grew){snd(note(Math.min(combo+1,14)),.25,'sine',.12,.08);snd(note(Math.min(combo+3,16)),.3,'sine',.1,.16)}
+    try{navigator.vibrate&&navigator.vibrate(12)}catch(e){}
+  }else{
+    combo=0;
+    const ov=size-Math.abs(dl);
+    if(ov<=0){deb.push({...cur,y,vy:0,v:dl>0?1:-1});cur=null;return over()}
+    const ch={x:cur.x,z:cur.z,w:cur.w,d:cur.d,c:cur.c,y,vy:0,v:dl>0?1:-1,ax};
+    if(dl>0){cur[k]=ov;ch[ax]=q+size;ch[k]=dl}
+    else{ch[ax]=p;ch[k]=-dl;cur[ax]=q;cur[k]=ov}
+    deb.push(ch);
+    snd(196+stack.length*2,.1,'square',.06);
+  }
+  stack.push({x:cur.x,z:cur.z,w:cur.w,d:cur.d,c:cur.c});
+  score++;spawn();hud();
+}
+
+function over(){
+  mode='over';overAt=performance.now();
+  const nb=score>best;
+  if(nb){best=score;try{localStorage.setItem('tarta-best',best)}catch(e){}}
+  const h=stack.length*LH;
+  scT=Math.min(baseScale(),H*.42/(h+B*.9));camT=h*.5;ayT=.36;
+  snd(330,.18,'triangle',.14);snd(262,.2,'triangle',.12,.12);snd(196,.35,'triangle',.12,.24);
+  hud();
+  setTimeout(()=>{if(mode!=='over')return;showOv('Tarta de '+score+(score===1?' capa':' capas'),score>=40?'Eso ya no es una tarta, es una catedral.':score>=20?'Buena altura. Afina el pulso para clavar más perfectas.':'Toca justo cuando la capa esté encima de la de abajo.',nb&&score>0?'¡Nuevo récord!':'Récord: '+best,'Otra vez')},650);
+}
+
+function showOv(t,p,r,b){$('ovT').textContent=t;$('ovP').textContent=p;$('ovR').textContent=r;$('go').textContent=b;$('ov').classList.remove('off')}
+function hideOv(){$('ov').classList.add('off')}
+function hud(){
+  $('score').textContent=score;$('best').textContent='Récord '+Math.max(best,0);
+  const cb=$('combo');
+  if(combo>0&&mode==='play'){cb.classList.remove('off');const left=GROW-combo;cb.textContent='Racha perfecta ×'+combo+(left>0?' · '+left+' más y crece':' · creciendo')}
+  else cb.classList.add('off');
+  $('mute').textContent=muted?'Mudo':'Son';
+}
+
+function play(){hideOv();mode='play';ayT=.58;scT=baseScale();hud()}
+function act(){
+  if(mode==='play')drop();
+  else if(mode==='ready'||mode==='paused')play();
+  else if(mode==='over'&&performance.now()-overAt>650){reset();play()}
+}
+
+cv.addEventListener('pointerdown',e=>{e.preventDefault();act()});
+$('go').addEventListener('click',e=>{e.currentTarget.blur();act()});
+$('mute').addEventListener('click',e=>{muted=!muted;try{localStorage.setItem('tarta-mute',muted?'1':'0')}catch(x){}e.currentTarget.blur();hud()});
+addEventListener('keydown',e=>{
+  if(e.target.tagName==='BUTTON'&&(e.code==='Space'||e.code==='Enter'))return;
+  if(e.code==='Space'||e.code==='Enter'||e.code==='ArrowDown'||e.code==='ArrowRight'||e.code==='ArrowUp'){e.preventDefault();if(!e.repeat)act()}
+});
+
+const P=(x,y,z)=>[W/2+(x-z)*C*sc,H*ay+((x+z)*S-(y-camY))*sc];
+function poly(a,col){g.beginPath();g.moveTo(a[0][0],a[0][1]);for(let i=1;i<a.length;i++)g.lineTo(a[i][0],a[i][1]);g.closePath();g.fillStyle=col;g.fill()}
+const hsl=(h,s,l,a=1)=>`hsla(${h},${s}%,${Math.max(0,Math.min(100,l))}%,${a})`;
+function box(x,z,w,d,y,h,col,stripe,a=1){
+  const x1=x+w,z1=z+d,y1=y+h,[hh,ss,ll]=col;
+  poly([P(x,y1,z1),P(x1,y1,z1),P(x1,y,z1),P(x,y,z1)],hsl(hh,ss,ll-11,a));
+  poly([P(x1,y1,z),P(x1,y1,z1),P(x1,y,z1),P(x1,y,z)],hsl(hh,ss,ll-22,a));
+  if(stripe){const lo=y+h*.38,hi=y+h*.6;
+    poly([P(x,hi,z1),P(x1,hi,z1),P(x1,lo,z1),P(x,lo,z1)],`rgba(255,246,228,${.92*a})`);
+    poly([P(x1,hi,z),P(x1,hi,z1),P(x1,lo,z1),P(x1,lo,z)],`rgba(232,216,190,${.92*a})`)}
+  poly([P(x,y1,z),P(x1,y1,z),P(x1,y1,z1),P(x,y1,z1)],hsl(hh,ss,ll,a));
+}
+const col=c=>PAL[c%PAL.length];
+
+function sky(){
+  const L=camY/LH;let i=0;while(i<SKY.length-2&&L>SKY[i+1][0])i++;
+  const [a0,t0,b0]=SKY[i],[a1,t1,b1]=SKY[i+1],f=Math.max(0,Math.min(1,(L-a0)/(a1-a0)));
+  const m=(u,v)=>u.map((n,j)=>Math.round(n+(v[j]-n)*f));
+  const gr=g.createLinearGradient(0,0,0,H);gr.addColorStop(0,`rgb(${m(t0,t1)})`);gr.addColorStop(1,`rgb(${m(b0,b1)})`);
+  g.fillStyle=gr;g.fillRect(0,0,W,H);
+  const sa=Math.max(0,Math.min(1,(L-30)/30));
+  if(sa>0){g.fillStyle='#fff';for(const [sx,sy,r] of STARS){const yy=((sy*H+camY*.05*sc)%H+H)%H;g.globalAlpha=sa*(.4+.6*((sx*7+sy*3)%1));g.beginPath();g.arc(sx*W,yy,r,0,7);g.fill()}g.globalAlpha=1}
+  const base=H*ay+(camY*.4+120)*sc;
+  if(base<H+40){
+    g.fillStyle=sa>.5?'#1c1a3c':'rgba(70,96,92,.55)';hill(base+30*sc,46,.011,1.3);
+    g.fillStyle=sa>.5?'#141331':'rgba(50,78,70,.8)';hill(base+70*sc,34,.016,4.1);
+  }
+}
+function hill(y0,amp,fr,ph){g.beginPath();g.moveTo(0,H);for(let x=0;x<=W+10;x+=10)g.lineTo(x,y0-amp*sc*(.6+.4*Math.sin(x*fr+ph)+.25*Math.sin(x*fr*2.7+ph*2)));g.lineTo(W,H);g.closePath();g.fill()}
+
+function draw(){
+  sky();
+  // plato
+  box(-B*.86,-B*.86,B*1.72,B*1.72,-12,12,[205,30,92]);
+  const bt=P(0,0,0)[1];
+  for(let i=0;i<stack.length;i++){
+    const s=stack[i],y=i*LH,sy=P(s.x+s.w/2,y,s.z+s.d/2)[1];
+    if(sy>H+B*sc+60||sy<-B*sc-80)continue;
+    box(s.x,s.z,s.w,s.d,y,LH,col(s.c),true);
+  }
+  if(cur&&mode!=='over')box(cur.x,cur.z,cur.w,cur.d,stack.length*LH,LH,col(cur.c),true);
+  for(const d of deb)box(d.x,d.z,d.w,d.d,d.y,LH,col(d.c),true,Math.max(0,Math.min(1,1-(d.t||0)/1.6)));
+  for(const f of fx){
+    const a=1-f.t;
+    if(f.ring){const m=f.t*34;g.strokeStyle=`rgba(255,255,255,${a})`;g.lineWidth=3;const pts=[P(f.x-m,f.y,f.z-m),P(f.x+f.w+m,f.y,f.z-m),P(f.x+f.w+m,f.y,f.z+f.d+m),P(f.x-m,f.y,f.z+f.d+m)];g.beginPath();g.moveTo(...pts[0]);for(const q of pts.slice(1))g.lineTo(...q);g.closePath();g.stroke()}
+    else{const [x,y]=P(-B*.2,f.y,-B*.2);g.font=`700 ${Math.round(22+6*sc)}px Fredoka,system-ui,sans-serif`;g.textAlign='center';g.fillStyle=`rgba(255,255,255,${a})`;g.strokeStyle=`rgba(80,30,10,${a*.5})`;g.lineWidth=4;g.strokeText(f.txt,x,y-40-60*f.t);g.fillText(f.txt,x,y-40-60*f.t)}
+  }
+}
+
+function update(dt){
+  if(mode==='play'&&cur){
+    cur.off+=cur.dir*speed()*dt;
+    if(cur.off>R){cur.off=R;cur.dir=-1}else if(cur.off<-R){cur.off=-R;cur.dir=1}
+    cur[cur.ax]=topL()[cur.ax]+cur.off;
+  }
+  if(mode!=='over')camT=stack.length*LH;
+  const k=Math.min(1,dt*5);camY+=(camT-camY)*k;sc+=(scT-sc)*Math.min(1,dt*3);ay+=(ayT-ay)*Math.min(1,dt*4);
+  for(const d of deb){d.vy-=1500*dt;d.y+=d.vy*dt;d.t=(d.t||0)+dt;if(d.ax)d[d.ax]+=d.v*40*dt}
+  deb=deb.filter(d=>d.t<1.6);
+  for(const f of fx)f.t+=dt*(f.ring?1.6:1.1);
+  fx=fx.filter(f=>f.t<1);
+}
+function loop(now){const dt=Math.min(.05,(now-(last||now))/1000);last=now;update(dt);draw();requestAnimationFrame(loop)}
+
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>({stack,score,combo,mode}));
+function start(d){
+  resize();reset();sc=scT;
+  if(d&&Array.isArray(d.stack)&&d.stack.length>1&&d.mode==='play'){
+    stack=d.stack;score=d.score|0;combo=d.combo|0;spawn();camY=camT=stack.length*LH;mode='paused';
+    showOv('Partida en pausa','Tu tarta va por '+score+' capas.','Récord: '+best,'Seguir');
+  }else $('ovR').textContent=best?'Récord: '+best:'';
+  hud();requestAnimationFrame(loop);
+}
+window.__t={get s(){return{mode,score,combo,stack,cur}},act,drop};
+hot?.ready?hot.ready(start):start(hot?.data??{});
+}
+</script>
+<a id="volver-indice" href="../" aria-label="Volver a Mis juegos" title="Volver a Mis juegos" style="position:fixed;z-index:2147483647;top:50%;left:env(safe-area-inset-left,0px);transform:translateY(-50%);width:26px;height:46px;border-radius:0 23px 23px 0;padding-right:3px;background:rgba(0,0,0,.45);color:#fff;display:flex;align-items:center;justify-content:center;text-decoration:none;font:700 17px/1 system-ui,sans-serif;opacity:.7;-webkit-tap-highlight-color:transparent;box-shadow:0 1px 4px rgba(0,0,0,.3)" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.7">&#8592;</a></body>
+</html>

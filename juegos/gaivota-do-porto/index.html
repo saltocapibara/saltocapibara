@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gaivota do Porto</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#0d5a86,#06243a);--ink:#fff;--acc:#ffcf33;--card:light-dark(#0a4a70,#0b3352)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Baloo 2",system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column;align-items:center}
+header{width:100%;max-width:480px;padding:14px 16px 8px;display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+h1{margin:0;font-size:34px;line-height:1.05;font-weight:800}
+header p{margin:0;font-size:15px;opacity:.85}
+#box{position:relative;width:min(100vw - 16px,480px,(100dvh - 150px)*0.5625);aspect-ratio:9/16;border-radius:18px;overflow:hidden;border:4px solid var(--acc);box-shadow:0 10px 30px #0006;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{display:block;width:100%;height:100%;cursor:pointer}
+#ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:20px;background:#0b2b4466;pointer-events:none}
+#ov[hidden]{display:none}
+#ov h2{margin:0;font-size:40px;line-height:1.05;text-shadow:0 3px 0 #0b2b44}
+#ov p{margin:0;font-size:17px;text-shadow:0 2px 0 #0b2b44}
+#ov .big{font-size:22px;font-weight:800;color:var(--acc)}
+#ov button{pointer-events:auto;font:800 20px "Baloo 2",system-ui,sans-serif;background:var(--acc);color:#123;border:0;border-radius:12px;min-height:48px;padding:6px 26px;cursor:pointer;box-shadow:0 4px 0 #b88a00}
+#ov button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+footer{max-width:480px;padding:10px 16px 18px;font-size:14px;opacity:.85;text-align:center}
+kbd{background:#fff3;border-radius:4px;padding:0 5px;font:inherit}
+</style>
+</head>
+<body>
+<header><h1>Gaivota do Porto</h1><p>Récord: <b id="rec">0</b></p></header>
+<div id="box">
+  <canvas id="c" width="360" height="640" aria-label="Juego: la gaviota vuela por el puerto"></canvas>
+  <div id="ov">
+    <h2 id="ot">Gaivota do Porto</h2>
+    <p id="om">Esquiva los mástiles del puerto de A Coruña.</p>
+    <p id="os" class="big"></p>
+    <button id="ob" type="button">Volar</button>
+    <p id="oh">Toca, haz clic o pulsa <kbd>Espacio</kbd> para aletear</p>
+  </div>
+</div>
+<footer>Aletea: toque, clic, <kbd>Espacio</kbd> o <kbd>↑</kbd>. Pausa: <kbd>P</kbd>.</footer>
+<script>
+{
+const cv=document.getElementById('c'),x=cv.getContext('2d');
+const W=360,H=640,SEA=560;
+const ov=document.getElementById('ov'),ot=document.getElementById('ot'),om=document.getElementById('om'),os=document.getElementById('os'),ob=document.getElementById('ob'),rec=document.getElementById('rec');
+const G=1500,FLAP=-440,SPD0=140,GAP0=180,GAPMIN=138,SPACING=200;
+let best=0;
+try{best=+localStorage.getItem('gaivota-best')||0}catch(e){}
+const hot=window.claude?.hot;
+let st='menu',bird,obs,score,spd,t=0,dist=0,shake=0,last=0,deadT=0;
+let ac=null;
+function snd(f1,f2,d,type='square',v=.08){
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(f1,ac.currentTime);o.frequency.exponentialRampToValueAtTime(f2,ac.currentTime+d);g.gain.setValueAtTime(v,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}
+}
+function reset(){bird={x:96,y:280,v:0,a:0,f:0};obs=[];score=0;spd=SPD0;dist=0;shake=0;
+  for(let i=0;i<3;i++)addOb(W+120+i*SPACING)}
+function gapNow(){return Math.max(GAPMIN,GAP0-score*1.6)}
+function addOb(px){const g=gapNow(),top=110+Math.random()*(SEA-110-g-120);
+  obs.push({x:px,top,g,w:30,hull:Math.random()<.5?0:1,col:['#d8312b','#1d6fb8','#f4f4f4','#2a9d6a'][Math.floor(Math.random()*4)],sc:false,flag:Math.random()*6})}
+function flap(){
+  if(st==='menu'||st==='over'){if(st==='over'&&performance.now()-deadT<450)return;start();return}
+  if(st==='pause'){resume();return}
+  bird.v=FLAP;bird.f=1;snd(620,900,.08,'triangle',.06)}
+function start(){reset();st='play';ov.hidden=true;bird.v=FLAP}
+function pause(){if(st!=='play')return;st='pause';show('Pausa','Toca para seguir.','', 'Seguir','')}
+function resume(){st='play';ov.hidden=true;last=performance.now()}
+function show(a,b,c,btn,h){ot.textContent=a;om.textContent=b;os.textContent=c;ob.textContent=btn;document.getElementById('oh').textContent=h;ov.hidden=false}
+function die(){st='over';deadT=performance.now();shake=12;snd(500,90,.4,'sawtooth',.07);
+  let nuevo=false;if(score>best){best=score;nuevo=true;try{localStorage.setItem('gaivota-best',best)}catch(e){}}
+  rec.textContent=best;
+  const medal=score>=40?'Ouro':score>=25?'Prata':score>=10?'Bronce':'';
+  show('¡Choque!',nuevo&&score>0?'¡Nuevo récord!':'Récord: '+best,'Mástiles: '+score+(medal?' · Medalla de '+medal:''),'Otra vez','Toca o pulsa Espacio para volver a volar')}
+rec.textContent=best;
+
+/* ---------- dibujo ---------- */
+const clouds=[[40,90,1],[210,60,1.3],[300,150,.9],[120,180,.7]];
+function sky(){const g=x.createLinearGradient(0,0,0,SEA);g.addColorStop(0,'#5ec4f2');g.addColorStop(1,'#cfeefc');x.fillStyle=g;x.fillRect(0,0,W,SEA)
+  x.fillStyle='#ffe58a';x.beginPath();x.arc(290,80,26,0,7);x.fill();
+  x.fillStyle='#fff';for(const c of clouds){const cx=((c[0]-dist*.08*c[2])%(W+120)+W+120)%(W+120)-60;cloud(cx,c[1],c[2])}}
+function cloud(cx,cy,s){x.beginPath();x.arc(cx,cy,14*s,0,7);x.arc(cx+16*s,cy-8*s,18*s,0,7);x.arc(cx+34*s,cy,14*s,0,7);x.rect(cx,cy-2*s,34*s,16*s);x.fill()}
+function tower(px){/* Torre de Hércules */
+  x.fillStyle='#7d93a3';x.beginPath();x.moveTo(px-70,SEA-62);x.quadraticCurveTo(px,SEA-110,px+80,SEA-62);x.fill();
+  x.fillStyle='#c9b79a';x.fillRect(px-17,SEA-215,34,140);
+  x.fillStyle='#b5a283';for(let i=0;i<6;i++){x.fillRect(px-17,SEA-205+i*22,34,3)}
+  x.fillStyle='#d8c8ab';x.fillRect(px-13,SEA-240,26,26);x.fillRect(px-9,SEA-258,18,18);
+  x.fillStyle='#ffe58a';x.fillRect(px-6,SEA-254,12,10);
+  x.fillStyle='#8a7a5e';x.beginPath();x.moveTo(px-11,SEA-258);x.lineTo(px,SEA-270);x.lineTo(px+11,SEA-258);x.fill();
+  x.fillStyle='#5b4a33';for(let i=0;i<5;i++)x.fillRect(px-4,SEA-198+i*26,8,10)}
+function galleries(off){/* galerías blancas de la Marina */
+  const bw=46;const n=Math.ceil(W/bw)+2;const s=((off%(bw*n))+bw*n)%(bw*n);
+  for(let i=0;i<n;i++){const bx=i*bw-s%bw-bw,hh=78+((i+Math.floor(s/bw))%3)*14;const by=SEA-hh-6;
+    x.fillStyle=['#e9e4da','#f3efe7','#dcd5c8'][(i+Math.floor(s/bw))%3];x.fillRect(bx,by,bw-2,hh);
+    x.fillStyle='#a2c9da';for(let r=0;r<Math.floor((hh-14)/16);r++)for(let k=0;k<3;k++){x.fillRect(bx+4+k*14,by+6+r*16,10,11)}
+    x.fillStyle='#fff';for(let r=0;r<Math.floor((hh-14)/16);r++)x.fillRect(bx+3,by+12+r*16,bw-8,1.5);
+    x.fillStyle='#9a4b3b';x.fillRect(bx-1,by-4,bw,5)}}
+function sea(){x.fillStyle='#1873a6';x.fillRect(0,SEA,W,H-SEA);
+  x.fillStyle='#2a8fc4';for(let i=0;i<12;i++){const wx=((i*44-dist*.9)%(W+44)+W+44)%(W+44)-22;x.fillRect(wx,SEA+8+(i%3)*22,24,3)}
+  x.fillStyle='#5a4a3b';x.fillRect(0,SEA,W,6)}
+function mast(o){
+  const top=o.top,bot=o.top+o.g,cx=o.x+o.w/2;
+  /* grúa arriba */
+  x.fillStyle='#e8762c';x.fillRect(cx-6,0,12,top-26);
+  x.strokeStyle='#b55316';x.lineWidth=2;x.beginPath();for(let y=0;y<top-30;y+=18){x.moveTo(cx-6,y);x.lineTo(cx+6,y+18)}x.stroke();
+  x.fillStyle='#333';x.fillRect(cx-1.5,top-28,3,14);
+  x.fillStyle='#ffcf33';x.beginPath();x.moveTo(cx-14,top-16);x.lineTo(cx+14,top-16);x.lineTo(cx+9,top);x.lineTo(cx-9,top);x.fill();
+  x.strokeStyle='#222';x.lineWidth=2.5;x.beginPath();x.arc(cx,top+5,5,0,Math.PI);x.stroke();
+  /* velero abajo */
+  x.fillStyle='#6b4b2e';x.fillRect(cx-4,bot,8,SEA-bot+2);
+  x.fillStyle='#4a321d';x.fillRect(cx-9,bot,18,7);
+  for(let y=bot+30;y<SEA-30;y+=60){x.fillStyle='#4a321d';x.fillRect(cx-16,y,32,4)}
+  x.fillStyle=o.col;x.beginPath();x.moveTo(cx+4,bot+10);x.lineTo(cx+4+20+Math.sin(t*6+o.flag)*3,bot+18);x.lineTo(cx+4,bot+26);x.fill();
+  const hl=o.hull?70:56;x.fillStyle=o.hull?'#fff':'#1d3c5a';x.beginPath();x.moveTo(cx-hl/2,SEA-14);x.lineTo(cx+hl/2,SEA-14);x.lineTo(cx+hl/2-10,SEA+12);x.lineTo(cx-hl/2+8,SEA+12);x.fill();
+  x.fillStyle=o.hull?'#1d6fb8':'#d8312b';x.fillRect(cx-hl/2+4,SEA-8,hl-10,4)}
+function gull(b){
+  x.save();x.translate(b.x,b.y);x.rotate(Math.max(-.45,Math.min(1.1,b.v/650)));
+  const wing=st==='play'||st==='menu'?Math.sin(t*(b.f>0?30:12))*10:4;
+  x.fillStyle='#fff';x.beginPath();x.ellipse(0,0,19,12,0,0,7);x.fill();
+  x.fillStyle='#eef1f3';x.beginPath();x.moveTo(-16,-2);x.lineTo(-29,-7);x.lineTo(-28,4);x.lineTo(-14,6);x.fill();
+  x.fillStyle='#2d3338';x.beginPath();x.moveTo(-28,-7);x.lineTo(-31,-5);x.lineTo(-28,1);x.fill();
+  x.fillStyle='#fff';x.beginPath();x.arc(13,-7,9,0,7);x.fill();
+  x.fillStyle='#ffcf33';x.beginPath();x.moveTo(19,-8);x.lineTo(31,-5);x.lineTo(19,-2);x.fill();
+  x.fillStyle='#e23b2e';x.fillRect(25,-5,3,2.5);
+  x.fillStyle='#1b1b1b';x.beginPath();x.arc(15,-9,2.2,0,7);x.fill();
+  x.fillStyle='#ffcf33';x.fillRect(10,-12,6,1);
+  x.fillStyle='#a9b6c0';x.beginPath();x.moveTo(-10,-2);x.quadraticCurveTo(0,-6-wing*1.6,8,-2);x.lineTo(-2,4);x.fill();
+  x.fillStyle='#2d3338';x.beginPath();x.moveTo(-10,-2);x.lineTo(-13,-3-wing*1.2);x.lineTo(-4,-2);x.fill();
+  x.restore()}
+function hud(){if(st==='menu')return;x.font='800 54px "Baloo 2",system-ui,sans-serif';x.textAlign='center';x.lineWidth=7;x.strokeStyle='#0b2b44';x.strokeText(score,W/2,78);x.fillStyle='#fff';x.fillText(score,W/2,78)}
+function draw(){x.save();if(shake>0){x.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake)}
+  sky();tower(W+130-(dist*.12)%(W+260));galleries(dist*.35);
+  for(const o of obs)mast(o);sea();gull(bird);x.restore();hud()}
+
+/* ---------- lógica ---------- */
+function step(dt){t+=dt;if(shake>0)shake=Math.max(0,shake-dt*40);
+  if(st==='menu'){bird.y=280+Math.sin(t*3)*12;bird.v=0;dist+=SPD0*dt;return}
+  if(st==='pause')return;
+  if(st==='over'){if(bird.y<SEA-12){bird.v+=G*dt;bird.y+=bird.v*dt}else bird.y=SEA-12;return}
+  bird.f=Math.max(0,bird.f-dt*4);
+  bird.v=Math.min(bird.v+G*dt,720);bird.y+=bird.v*dt;
+  spd=SPD0+Math.min(score,40)*2.2;dist+=spd*dt;
+  for(const o of obs){o.x-=spd*dt;if(!o.sc&&o.x+o.w<bird.x-14){o.sc=true;score++;snd(880,1320,.1,'square',.05)}}
+  if(obs.length&&obs[0].x<-80){obs.shift();addOb(obs[obs.length-1].x+SPACING)}
+  if(bird.y<-30)bird.y=-30;
+  if(bird.y+10>=SEA){bird.y=SEA-10;die();return}
+  for(const o of obs){const cx=o.x+o.w/2,hw=13;
+    if(bird.x+15>cx-hw&&bird.x-15<cx+hw){if(bird.y-9<o.top||bird.y+9>o.top+o.g){die();return}}}}
+function loop(now){const dt=Math.min(.033,(now-(last||now))/1000);last=now;step(dt);draw();requestAnimationFrame(loop)}
+
+/* ---------- controles ---------- */
+cv.addEventListener('pointerdown',e=>{e.preventDefault();flap()});
+ov.addEventListener('pointerdown',e=>{if(e.target===ob)return;e.preventDefault();flap()});
+ob.addEventListener('click',e=>{e.stopPropagation();flap()});
+addEventListener('keydown',e=>{if(e.code==='Space'||e.code==='ArrowUp'||e.code==='KeyW'){e.preventDefault();if(e.repeat)return;if(document.activeElement===ob&&e.code==='Space')return;flap()}
+  else if(e.code==='KeyP'||e.code==='Escape'){st==='play'?pause():st==='pause'&&resume()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+
+function boot(d){if(d&&d.best>best){best=d.best;rec.textContent=best}reset();requestAnimationFrame(loop)}
+hot?.snapshot?.(()=>({best}));
+hot?.ready?hot.ready(boot):boot(hot?.data??{});
+window.__g={get st(){return st},get score(){return score},get bird(){return bird},get obs(){return obs},flap};
+}
+</script>
+<a id="volver-indice" href="../" aria-label="Volver a Mis juegos" title="Volver a Mis juegos" style="position:fixed;z-index:2147483647;top:50%;left:env(safe-area-inset-left,0px);transform:translateY(-50%);width:26px;height:46px;border-radius:0 23px 23px 0;padding-right:3px;background:rgba(0,0,0,.45);color:#fff;display:flex;align-items:center;justify-content:center;text-decoration:none;font:700 17px/1 system-ui,sans-serif;opacity:.7;-webkit-tap-highlight-color:transparent;box-shadow:0 1px 4px rgba(0,0,0,.3)" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.7">&#8592;</a></body>
+</html>
