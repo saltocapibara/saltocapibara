@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Can Longo</title>
-
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -37,6 +36,8 @@ button:disabled{opacity:.45;cursor:default}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:8px;margin:12px 0 16px}
 #grid button{min-height:52px;padding:0;font-size:18px;background:light-dark(#e7dfc6,#2d3d30);color:inherit}
 #grid button.ok{background:#6fae4f;color:#fff}
+#grid button{display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
+#grid small{font-size:11px;color:#ffe066;letter-spacing:-1px;margin-top:2px}
 #grid button.cur{outline:3px solid var(--acc2)}
 .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
 @media (prefers-reduced-motion:reduce){button:active{transform:none}}
@@ -55,8 +56,10 @@ button:disabled{opacity:.45;cursor:default}
     <button id="bReset">Reiniciar</button>
     <button id="bHint">Pista</button>
     <button id="bLv" class="main">Niveles</button>
+    <button id="bInf">Infinito</button>
+    <button id="bSnd">Sonido: sí</button>
   </div>
-  <p class="help">El can corre en línea recta hasta chocar con un muro o con su propio cuerpo. Cubre toda la hierba para pasar de leira. Teclado: flechas o WASD, Z deshace, R reinicia.</p>
+  <p class="help">El can corre en línea recta hasta chocar con un muro o con su propio cuerpo. Cubre toda la hierba para pasar de leira. Sin deshacer ni pistas consigues tres estrellas. Teclado: flechas o WASD, Z deshace, R reinicia.</p>
 </main>
 
 <div class="ov" id="ovWin"><div class="box">
@@ -79,24 +82,24 @@ const N = LV.length, D = [[0,-1],[1,0],[0,1],[-1,0]], KEY = 'canlongo-v1';
 const $ = id => document.getElementById(id);
 const cv = $('cv'), cx = cv.getContext('2d');
 
-let save = {done: [], cur: 0};
-try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.done)) save = {done: s.done, cur: s.cur | 0}; } catch (e) {}
+let save = {done: [], cur: 0, st: {}};
+try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.done)) save = {done: s.done, cur: s.cur | 0, st: s.st && typeof s.st === 'object' ? s.st : {}}; } catch (e) {}
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} };
 const unlocked = i => i === 0 || save.done.includes(i - 1) || save.done.includes(i);
 
-let stuck = false, L, W, H, grid, free, path, body, anim = null, won = false, hint = null, cell = 40;
+let endless = null, eCount = 0, eBest = 0, aid = 0, muted = false, petals = [], stuck = false, L, W, H, grid, free, path, body, anim = null, won = false, hint = null, cell = 40;
 
 function load(i, keep) {
-  L = Math.max(0, Math.min(N - 1, i)); save.cur = L; store();
-  const rows = LV[L].split('/'); H = rows.length; W = rows[0].length;
+  L = Math.max(0, Math.min(N - 1, i)); if (!endless) { save.cur = L; store(); }
+  const rows = (endless || LV[L]).split('/'); H = rows.length; W = rows[0].length;
   grid = rows.map(r => r.split('')); free = 0; path = [];
   grid.forEach((r, y) => r.forEach((c, x) => { if (c !== '#') free++; if (c === 'S') path.push([x, y]); }));
   if (keep && keep.length) path = keep.map(p => p.slice());
   body = new Set(path.map(([x, y]) => y * W + x));
-  won = false; anim = null; hint = null;
-  $('lvl').textContent = 'Nivel ' + (L + 1);
-  $('prog').textContent = save.done.length + ' de ' + N + ' leiras';
-  $('msg').textContent = L === 0 && path.length === 1 ? 'Desliza o usa las flechas para estirar al can.' : 'Leira ' + (L + 1) + ': ' + free + ' casillas';
+  won = false; anim = null; hint = null; if (!keep) aid = 0;
+  $('lvl').textContent = endless ? 'Infinito ' + (eCount + 1) : 'Nivel ' + (L + 1);
+  prog();
+  $('msg').textContent = endless ? 'Modo infinito: ' + free + ' casillas. Récord: ' + eBest + ' leiras.' : L === 0 && path.length === 1 ? 'Desliza o usa las flechas para estirar al can.' : 'Leira ' + (L + 1) + ': ' + free + ' casillas';
   size(); draw();
 }
 
@@ -139,7 +142,7 @@ function after() {
   if ([0,1,2,3].every(d => !slide(d).length)) {
     $('msg').textContent = 'Sin salida. Reiniciando…';
     const lv = L; stuck = true; snd(140, .08);
-    setTimeout(() => { if (stuck && L === lv && !won) { hist.length = 0; load(L); } stuck = false; }, 900);
+    setTimeout(() => { if (stuck && L === lv && !won) { const a = aid; hist.length = 0; load(L); aid = Math.max(a, 1); } stuck = false; }, 900);
   }
   else $('msg').textContent = (free - path.length) + ' casillas por cubrir';
 }
@@ -156,11 +159,12 @@ function bump(d) { shake = {d, t0: performance.now()}; snd(110, .04); requestAni
 
 function undo() {
   if (anim || !hist.length) return;
+  aid = Math.max(aid, 1);
   stuck = false;
   const n = hist.pop(); while (path.length > n) { const [x, y] = path.pop(); body.delete(y * W + x); }
   won = false; hint = null; after(); draw();
 }
-function reset() { if (anim) return; hist.length = 0; load(L); }
+function reset() { if (anim) return; const a = Math.max(aid, hist.length ? 1 : 0); hist.length = 0; load(L); aid = a; }
 
 // Pista: busca una solución desde la posición actual
 function solve() {
@@ -182,22 +186,30 @@ function doHint() {
   if (won || anim) return;
   const d = solve();
   if (d === -1) { $('msg').textContent = 'Por aquí no se puede. Pulsa Deshacer.'; hint = null; }
-  else { hint = d; $('msg').textContent = 'Prueba hacia ' + ['arriba', 'la derecha', 'abajo', 'la izquierda'][d] + '.'; }
+  else { hint = d; aid = 2; $('msg').textContent = 'Prueba hacia ' + ['arriba', 'la derecha', 'abajo', 'la izquierda'][d] + '.'; }
   draw();
 }
 
+function stars(i) { return save.st[i] || (save.done.includes(i) ? 1 : 0); }
+function prog() { let t = 0; for (let i = 0; i < N; i++) t += stars(i); $('prog').textContent = save.done.length + ' de ' + N + ' leiras · ' + t + ' ★'; }
 function win() {
   won = true;
-  if (!save.done.includes(L)) save.done.push(L);
-  store();
-  $('prog').textContent = save.done.length + ' de ' + N + ' leiras';
+  const st = 3 - aid;
+  if (endless) { eCount++; if (eCount > eBest) { eBest = eCount; try { localStorage.setItem('canlongo-inf', eBest); } catch (e) {} } }
+  else { if (!save.done.includes(L)) save.done.push(L);
+  save.st[L] = Math.max(save.st[L] || 0, st);
+  store(); }
+  prog();
   [523, 659, 784].forEach((f, i) => setTimeout(() => snd(f, .09), i * 110));
+  setTimeout(bark, 380);
+  celebrate();
+  if (endless) { $('msg').textContent = '¡Leira cuberta! Llevas ' + eCount + '. Siguiente…'; const e0 = endless; setTimeout(() => { if (won && endless === e0) { hist.length = 0; endless = genLevel(); load(0); } }, 1300); return; }
   $('wT').textContent = L === N - 1 ? '¡Todas las leiras!' : '¡Leira cuberta!';
-  $('wP').textContent = L === N - 1 ? 'Has completado los ' + N + ' niveles. O can está canso e feliz.' : 'Nivel ' + (L + 1) + ' superado en ' + hist.length + ' movimientos.';
+  $('wP').textContent = L === N - 1 ? 'Has completado los ' + N + ' niveles. O can está canso e feliz.' : 'Nivel ' + (L + 1) + ' superado en ' + hist.length + ' movimientos. ' + '★'.repeat(st) + '☆'.repeat(3 - st);
   $('wNext').style.display = L === N - 1 ? 'none' : '';
   if (L === N - 1) setTimeout(() => $('ovWin').classList.add('on'), 450);
-  else { $('msg').textContent = '¡Leira cuberta! Pasando al nivel ' + (L + 2) + '…'; const lv = L;
-    setTimeout(() => { if (won && L === lv) { hist.length = 0; load(lv + 1); } }, 1300); }
+  else { $('msg').textContent = '¡Leira cuberta! ' + '★'.repeat(st) + '☆'.repeat(3 - st) + (st < 3 ? ' (sin deshacer ni pistas: ★★★)' : '') + ' Siguiente…'; const lv = L;
+    setTimeout(() => { if (won && L === lv) { hist.length = 0; load(lv + 1); } }, 1600); }
 }
 
 // ---------- Dibujo ----------
@@ -272,7 +284,9 @@ function draw(k) {
     cx.fillStyle = '#f2b33d'; cx.strokeStyle = '#3a2205'; cx.lineWidth = 2; cx.beginPath();
     cx.moveTo(bx + ax * s, by + ay * s); cx.lineTo(bx - ax * s * .4 - ay * s, by - ay * s * .4 + ax * s); cx.lineTo(bx - ax * s * .4 + ay * s, by - ay * s * .4 - ax * s); cx.closePath(); cx.fill(); cx.stroke();
   }
+  if (petals.length) drawPetals();
 }
+function drawPetals() { petals.forEach(p => { cx.save(); cx.translate(p.x, p.y); cx.rotate(p.r); cx.globalAlpha = Math.max(0, 1 - p.t / 2.2); cx.fillStyle = p.c; cx.beginPath(); cx.ellipse(0, 0, 6, 3.5, 0, 0, 7); cx.fill(); cx.restore(); }); }
 function lastDir() {
   if (path.length < 2) { // mira hacia la casilla libre
     for (let d = 0; d < 4; d++) if (slide(d).length) return d; return 1;
@@ -285,6 +299,7 @@ setInterval(() => { if (!anim && !shake) draw(); }, 140);
 // ---------- Sonido ----------
 let ac = null;
 function snd(f, v) {
+  if (muted) return;
   try {
     ac = ac || new (window.AudioContext || window.webkitAudioContext)();
     const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.value = f;
@@ -292,6 +307,56 @@ function snd(f, v) {
     o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + .2);
   } catch (e) {}
 }
+
+function bark() {
+  if (muted) return;
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    [0, .2].forEach(w => { const t = ac.currentTime + w, o = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(520, t); o.frequency.exponentialRampToValueAtTime(260, t + .12); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 2;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.18, t + .01); g.gain.exponentialRampToValueAtTime(.001, t + .14);
+      o.connect(f).connect(g).connect(ac.destination); o.start(t); o.stop(t + .16); });
+  } catch (e) {}
+}
+function celebrate() {
+  const cw = cv.width / (devicePixelRatio || 1);
+  for (let i = 0; i < 40; i++) petals.push({x: Math.random() * cw, y: -10 - Math.random() * 60, vx: (Math.random() - .5) * 40, vy: 60 + Math.random() * 90, r: Math.random() * 6, c: ['#ffffff', '#ffe066', '#f7a8c4', '#c8e6a0'][i % 4], t: 0});
+  let last = performance.now();
+  requestAnimationFrame(function fl(t) { const dt = Math.min(.05, (t - last) / 1000); last = t;
+    petals.forEach(p => { p.t += dt; p.x += (p.vx + Math.sin(p.t * 4 + p.r) * 30) * dt; p.y += p.vy * dt; p.r += dt * 3; });
+    petals = petals.filter(p => p.t < 2.2); if (!anim) draw(); if (petals.length) requestAnimationFrame(fl); });
+}
+$('bSnd').onclick = () => { muted = !muted; try { localStorage.setItem('canlongo-mute', muted ? '1' : '0'); } catch (e) {} $('bSnd').textContent = muted ? 'Sonido: no' : 'Sonido: sí'; };
+try { muted = localStorage.getItem('canlongo-mute') === '1'; } catch (e) {}
+$('bSnd').textContent = muted ? 'Sonido: no' : 'Sonido: sí';
+
+// ---------- Modo infinito ----------
+function genLevel() {
+  const sv = {endless, L, W, H, grid, free, path, body};
+  let best = null;
+  for (let k = 0; k < 60; k++) {
+    const lim = Math.min(7, 4 + Math.floor(eCount / 3));
+    const w = 3 + Math.floor(Math.random() * (lim - 2)), h = 3 + Math.floor(Math.random() * (lim - 2));
+    const dens = 0.12 + Math.random() * 0.14, sx = Math.floor(Math.random() * w), sy = Math.floor(Math.random() * h);
+    const rows = [];
+    for (let y = 0; y < h; y++) { let r = ''; for (let xx = 0; xx < w; xx++) r += (xx === sx && y === sy) ? 'S' : Math.random() < dens ? '#' : '.'; rows.push(r); }
+    const str = rows.join('/');
+    // montar estado temporal y comprobar que tiene solución
+    W = w; H = h; grid = rows.map(r => r.split('')); free = 0; path = [[sx, sy]];
+    grid.forEach(r => r.forEach(c => { if (c !== '#') free++; }));
+    body = new Set([sy * w + sx]);
+    if (free < Math.max(6, w * h * 0.6)) continue;
+    // todas las casillas libres conectadas
+    const seen = new Set([sy * w + sx]), q = [[sx, sy]];
+    while (q.length) { const [a, b] = q.pop(); D.forEach(([dx, dy]) => { const nx = a + dx, ny = b + dy; if (nx >= 0 && ny >= 0 && nx < w && ny < h && grid[ny][nx] !== '#' && !seen.has(ny * w + nx)) { seen.add(ny * w + nx); q.push([nx, ny]); } }); }
+    if (seen.size !== free) continue;
+    if (solve() !== -1) { best = str; break; }
+  }
+  ({L, W, H, grid, free, path, body} = sv);
+  return best || '...S/..../..../....';
+}
+$('bInf').onclick = () => { if (anim) return; try { eBest = +localStorage.getItem('canlongo-inf') || 0; } catch (e) {} if (endless) { endless = null; eCount = 0; hist.length = 0; load(unlocked(save.cur) ? save.cur : 0); $('bInf').textContent = 'Infinito'; return; } eCount = 0; hist.length = 0; endless = genLevel(); load(0); $('bInf').textContent = 'Salir de infinito'; };
+try { eBest = +localStorage.getItem('canlongo-inf') || 0; } catch (e) {}
 
 // ---------- Controles ----------
 const keymap = {ArrowUp: 0, KeyW: 0, ArrowRight: 1, KeyD: 1, ArrowDown: 2, KeyS: 2, ArrowLeft: 3, KeyA: 3};
@@ -316,9 +381,9 @@ document.addEventListener('touchend', e => { if (!tt) return; const t = e.change
 
 function next() { $('ovWin').classList.remove('on'); hist.length = 0; load(Math.min(L + 1, N - 1)); }
 $('bUndo').onclick = undo; $('bReset').onclick = reset; $('bHint').onclick = doHint;
-$('wNext').onclick = next; $('wAgain').onclick = () => { $('ovWin').classList.remove('on'); reset(); };
+$('wNext').onclick = next; $('bLv').addEventListener('click', () => { if (endless) $('ovLv').classList.remove('on'); }); $('wAgain').onclick = () => { $('ovWin').classList.remove('on'); reset(); };
 $('bLv').onclick = () => {
-  $('grid').innerHTML = LV.map((_, i) => `<button data-i="${i}" class="${save.done.includes(i) ? 'ok' : ''} ${i === L ? 'cur' : ''}" ${unlocked(i) ? '' : 'disabled'}>${i + 1}</button>`).join('');
+  $('grid').innerHTML = LV.map((_, i) => `<button data-i="${i}" class="${save.done.includes(i) ? 'ok' : ''} ${i === L ? 'cur' : ''}" ${unlocked(i) ? '' : 'disabled'}>${i + 1}${stars(i) ? '<small>' + '★'.repeat(stars(i)) + '</small>' : ''}</button>`).join('');
   $('lvP').textContent = save.done.length + ' de ' + N + ' superados. Supera una leira para abrir la siguiente.';
   $('ovLv').classList.add('on');
 };
