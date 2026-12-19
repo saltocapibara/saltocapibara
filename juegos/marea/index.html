@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Marea</title>
+
+<style>
+:root{--bg:#000000;--panel:#10141c;--cell:#2a3240;--text:#ffffff;--mute:#c5cfdd;--accent:#ff7a66}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:system-ui,sans-serif;display:flex;justify-content:center;padding:16px}
+main{width:100%;max-width:420px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<style>
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+h1{font-size:34px;letter-spacing:-1px}
+.scores{display:flex;gap:8px}
+.scores div{background:var(--panel);border-radius:10px;padding:6px 12px;text-align:center;min-width:76px}
+.scores small{display:block;color:var(--mute);font-size:11px}
+.scores b{font-size:18px;font-variant-numeric:tabular-nums}
+p{color:var(--mute);font-size:14px;margin-bottom:12px}
+</style>
+<header>
+  <h1>Marea</h1>
+  <div class="scores">
+    <div><small>Puntos</small><b id="score">0</b></div>
+    <div><small>Récord</small><b id="best">0</b></div>
+  </div>
+</header>
+<p>Desliza para unir fichas iguales. Llega a 2048.</p>
+
+<style>
+#board{position:relative;width:100%;aspect-ratio:1;background:var(--panel);border-radius:18px;padding:5px;touch-action:none;user-select:none;-webkit-user-select:none}
+#inner{position:relative;width:100%;height:100%}
+.cell,.tile{position:absolute;width:25%;height:25%;padding:5px}
+.cell i,.tile i{display:flex;width:100%;height:100%;border-radius:16px;align-items:center;justify-content:center;font-style:normal;font-weight:800}
+.cell i{background:var(--cell);opacity:.55}
+.tile{transition:left .11s ease,top .11s ease}
+.tile i{font-size:clamp(20px,8vw,34px);color:#000}
+.tile.new i{animation:in .18s ease}
+.tile.pop i{animation:pop .2s ease}
+.tile.long i{font-size:clamp(17px,6.4vw,27px)}
+@keyframes in{from{transform:scale(.3);opacity:0}}
+@keyframes pop{50%{transform:scale(1.16)}}
+#over{position:absolute;inset:0;display:none;flex-direction:column;gap:14px;align-items:center;justify-content:center;background:rgba(0,0,0,.88);border-radius:18px;z-index:5}
+#over.show{display:flex}
+#over h2{font-size:28px}
+#over .row{margin:0}
+</style>
+<div id="board">
+  <div id="inner"></div>
+  <div id="over">
+    <h2 id="msg"></h2>
+    <div class="row"><button id="keep">Seguir</button><button id="again" class="main">Jugar otra vez</button></div>
+  </div>
+</div>
+
+<style>
+.row{display:flex;gap:10px;margin-top:14px;justify-content:center}
+button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:12px 18px;background:var(--cell);color:var(--text);cursor:pointer}
+button.main{background:var(--accent);color:#2a0b06}
+button:disabled{opacity:.4;cursor:default}
+</style>
+<div class="row">
+  <button id="undo" disabled>Deshacer</button>
+  <button id="new" class="main">Nueva partida</button>
+</div>
+</main>
+
+<script>
+(()=>{
+const $=id=>document.getElementById(id), inner=$('inner');
+const COLORS={2:'#ffffff',4:'#ffe600',8:'#ff8a00',16:'#d50000',32:'#e6007e',64:'#8e00cc',128:'#1d35d8',256:'#00b7ff',512:'#00f0c0',1024:'#5ee000',2048:'#ffc400'};
+const LIGHT=[16,32,64,128];
+let tiles=[],score=0,best=0,prev=null,won=false;
+const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+
+for(let r=0;r<4;r++)for(let c=0;c<4;c++){
+  const d=document.createElement('div');d.className='cell';d.innerHTML='<i></i>';
+  d.style.left=c*25+'%';d.style.top=r*25+'%';inner.appendChild(d);
+}
+function paint(t){
+  const i=t.el.firstChild;
+  i.textContent=t.v;i.style.background=COLORS[t.v]||'#ffffff';i.style.color=LIGHT.includes(t.v)?'#fff':'#000';
+  t.el.classList.toggle('long',t.v>=1000);
+  i.style.boxShadow=t.v>=2048?'inset 0 0 0 4px #fff':'';
+}
+const place=t=>{t.el.style.left=t.c*25+'%';t.el.style.top=t.r*25+'%'};
+function add(v,r,c,cls){
+  const el=document.createElement('div');el.className='tile '+(cls||'');el.innerHTML='<i></i>';
+  const t={v,r,c,el};paint(t);place(t);inner.appendChild(el);tiles.push(t);
+}
+function spawn(){
+  const free=[];
+  for(let r=0;r<4;r++)for(let c=0;c<4;c++)if(!tiles.some(t=>t.r===r&&t.c===c))free.push([r,c]);
+  if(!free.length)return;
+  const [r,c]=free[Math.random()*free.length|0];
+  add(Math.random()<.9?2:4,r,c,'new');
+}
+const snap=()=>({t:tiles.map(t=>[t.v,t.r,t.c]),score,won});
+function restore(s){
+  inner.querySelectorAll('.tile').forEach(e=>e.remove());tiles=[];
+  s.t.forEach(a=>add(...a));score=s.score;won=s.won;
+}
+function hud(){
+  if(score>best){best=score;store('marea-best',best)}
+  $('score').textContent=score;$('best').textContent=best;
+  $('undo').disabled=!prev;
+  store('marea-game',snap());
+}
+const stuck=()=>tiles.length===16&&!tiles.some(a=>tiles.some(b=>a.v===b.v&&Math.abs(a.r-b.r)+Math.abs(a.c-b.c)===1));
+function show(text,canKeep){$('msg').textContent=text;$('keep').hidden=!canKeep;$('over').classList.add('show')}
+const hide=()=>$('over').classList.remove('show');
+
+function move(dir){
+  if($('over').classList.contains('show'))return;
+  const vertical=dir==='up'||dir==='down', back=dir==='right'||dir==='down';
+  const before=snap(), gone=[], merged=[];
+  let moved=false;
+  for(let line=0;line<4;line++){
+    const row=tiles.filter(t=>(vertical?t.c:t.r)===line)
+      .sort((a,b)=>(vertical?a.r-b.r:a.c-b.c)*(back?-1:1));
+    let n=0,last=null;
+    for(const t of row){
+      let pos;
+      if(last&&last.v===t.v){
+        pos=n-1;last.v*=2;score+=last.v;merged.push(last);gone.push(t);last=null;
+      }else{pos=n++;last=t}
+      const p=back?3-pos:pos;
+      if((vertical?t.r:t.c)!==p)moved=true;
+      if(vertical)t.r=p;else t.c=p;
+      place(t);
+    }
+  }
+  if(!moved)return;
+  prev=before;
+  tiles=tiles.filter(t=>!gone.includes(t));
+  setTimeout(()=>{
+    gone.forEach(t=>t.el.remove());
+    merged.forEach(t=>{paint(t);t.el.classList.remove('new','pop');void t.el.offsetWidth;t.el.classList.add('pop')});
+  },110);
+  spawn();
+  let win=false;
+  if(!won&&merged.some(t=>t.v===2048)){won=true;win=true}
+  hud();
+  if(win)show('¡2048! Has ganado',true);
+  else if(stuck())show('Sin movimientos',false);
+}
+function restart(){
+  restore({t:[],score:0,won:false});prev=null;hide();spawn();spawn();hud();
+}
+$('new').onclick=restart;$('again').onclick=restart;$('keep').onclick=hide;
+$('undo').onclick=()=>{if(!prev)return;restore(prev);prev=null;hide();hud()};
+
+const KEYS={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',w:'up',s:'down',a:'left',d:'right'};
+addEventListener('keydown',e=>{const d=KEYS[e.key];if(d){e.preventDefault();move(d)}});
+let start=null;
+const board=$('board');
+board.addEventListener('pointerdown',e=>{if(!e.target.closest('button'))start=[e.clientX,e.clientY]});
+addEventListener('pointerup',e=>{
+  if(!start)return;
+  const dx=e.clientX-start[0],dy=e.clientY-start[1];start=null;
+  if(Math.max(Math.abs(dx),Math.abs(dy))<24)return;
+  move(Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up'));
+});
+addEventListener('pointercancel',()=>start=null);
+
+best=load('marea-best')||0;
+const saved=load('marea-game');
+if(saved&&Array.isArray(saved.t)&&saved.t.length){restore(saved);hud();if(stuck())show('Sin movimientos',false)}
+else restart();
+})();
+</script>
+<a id="volver-indice" href="../" aria-label="Volver a Mis juegos" title="Volver a Mis juegos" style="position:fixed;z-index:2147483647;top:50%;left:env(safe-area-inset-left,0px);transform:translateY(-50%);width:26px;height:46px;border-radius:0 23px 23px 0;padding-right:3px;background:rgba(0,0,0,.45);color:#fff;display:flex;align-items:center;justify-content:center;text-decoration:none;font:700 17px/1 system-ui,sans-serif;opacity:.7;-webkit-tap-highlight-color:transparent;box-shadow:0 1px 4px rgba(0,0,0,.3)" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.7">&#8592;</a></body>
+</html>
