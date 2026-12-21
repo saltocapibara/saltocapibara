@@ -60,6 +60,12 @@ canvas{display:block;touch-action:none}
 table{width:100%;border-collapse:collapse;font-size:14px;margin:10px 0 12px}
 th,td{padding:4px 2px;text-align:center}th{color:#5f6368;font-weight:500;font-size:12px}td:first-child,th:first-child{text-align:left}
 tr+tr td{border-top:1px solid #eceff1}
+#cam{position:fixed;z-index:6}
+#stgs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:4px}
+#stgs button{height:auto;min-height:58px;padding:6px 4px;border-radius:10px;background:#eef6fb;color:#202124;font:700 13px/1.2 Roboto,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+#stgs button:hover{background:#dff0fa}#stgs button b{font-size:11px;color:#5f6368;font-weight:500}#stgs button i{font-style:normal;color:#f4b400;font-size:13px;letter-spacing:1px}
+#stgs button:disabled{opacity:.45;cursor:default}#stgs button.cur{outline:3px solid #0ba0db}
+.stars{font-size:30px;color:#f4b400;letter-spacing:4px;margin:-4px 0 6px;line-height:1}.stars span{color:#dadce0}
 #toast{position:fixed;left:50%;top:18px;transform:translateX(-50%);background:#202124;color:#fff;padding:8px 14px;border-radius:10px;font-size:14px;font-weight:700;opacity:0;transition:opacity .25s;pointer-events:none;z-index:5}
 </style>
 <div id="game">
@@ -69,6 +75,7 @@ tr+tr td{border-top:1px solid #eceff1}
       <option value="medium">Mediano</option>
       <option value="hard">Grande</option>
       <option value="expert">Experto</option>
+      <option value="camino">Camiño</option>
       <option value="daily">Reto diario</option>
     </select>
     <span class="sp"></span>
@@ -88,7 +95,16 @@ tr+tr td{border-top:1px solid #eceff1}
         <p class="extra" id="ex"></p>
         <ul class="top5" id="t5"></ul>
         <button id="again">Jugar de nuevo</button>
+        <button class="sec" id="stg" hidden>Ver etapas</button>
         <button class="sec" id="look">Ver tablero</button>
+      </div>
+    </div>
+    <div id="cam" class="ov" hidden>
+      <div class="card">
+        <h2>Camiño a Santiago</h2>
+        <p class="extra" style="margin:0 0 10px">12 etapas sin adivinar. ★ al llegar, ★★ si vas rápido, ★★★ rápido y sin pistas.</p>
+        <div id="stgs"></div>
+        <button class="sec" id="cc">Cerrar</button>
       </div>
     </div>
     <div id="opts" class="ov" hidden>
@@ -108,7 +124,8 @@ tr+tr td{border-top:1px solid #eceff1}
 
 <script>
 {
-const LV={easy:{c:10,r:8,m:10,n:'Pequeño'},medium:{c:18,r:14,m:40,n:'Mediano'},hard:{c:24,r:20,m:99,n:'Grande'},expert:{c:30,r:16,m:99,n:'Experto'},daily:{c:18,r:14,m:40,n:'Reto diario'}};
+const STAGES=[['O Cebreiro',8,8,8],['Triacastela',9,9,10],['Samos',10,8,12],['Sarria',12,10,18],['Portomarín',14,10,22],['Palas de Rei',14,12,28],['Melide',16,12,32],['Arzúa',16,14,38],['O Pedrouzo',18,14,44],['Lavacolla',20,14,50],['Monte do Gozo',22,16,62],['Santiago',24,18,80]];
+const LV={camino:{c:8,r:8,m:8,n:'Camiño'},easy:{c:10,r:8,m:10,n:'Pequeño'},medium:{c:18,r:14,m:40,n:'Mediano'},hard:{c:24,r:20,m:99,n:'Grande'},expert:{c:30,r:16,m:99,n:'Experto'},daily:{c:18,r:14,m:40,n:'Reto diario'}};
 const NUM=['','#1976d2','#388e3c','#d32f2f','#7b1fa2','#ff8f00','#0097a7','#424242','#9e9e9e'];
 const MINE_COLS=['#db3236','#f4c20d','#4885ed','#3cba54','#b648f2','#ed44b5','#48e6f1','#f4840d'];
 const $=id=>document.getElementById(id);
@@ -116,6 +133,16 @@ const cv=$('c'),ctx=cv.getContext('2d');
 const store={get(k,d){try{const v=localStorage.getItem(k);return v===null?d:v}catch(e){return d}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 let lvl=store.get('bm-lvl','easy'),sound=store.get('bm-snd','1')!=='0',noGuess=store.get('bm-ng','0')==='1',qMarks=store.get('bm-qm','0')==='1';
 if(!LV[lvl])lvl='easy';
+let stage=+store.get('bm-stage',0)||0;
+function camProg(){let p;try{p=JSON.parse(store.get('bm-camino','null'))}catch(e){}p=p||{};return {u:p.u|0,s:Array.isArray(p.s)?p.s:[]}}
+const stT=i=>{const [,c,r]=STAGES[i];return [Math.round(c*r*.5),Math.round(c*r*.25)]};
+function setStage(i){stage=i;store.set('bm-stage',i);const [n,c,r,m]=STAGES[i];LV.camino={c,r,m,n:'Camiño'};$('lvl').querySelector('[value=camino]').textContent=(i+1)+'. '+n}
+setStage(Math.min(stage,11));
+function showStages(){const pr=camProg(),box=$('stgs');box.innerHTML='';
+  STAGES.forEach((st,i)=>{const b=document.createElement('button');const k=pr.s[i]|0;b.disabled=i>pr.u;if(i===stage&&lvl==='camino')b.className='cur';
+    b.innerHTML='<b>Etapa '+(i+1)+'</b>'+st[0]+'<i>'+(i>pr.u?'🔒':'★'.repeat(k)+'<span style="color:#cfd8dc">'+'★'.repeat(3-k)+'</span>')+'</i>';
+    b.onclick=()=>{setStage(i);lvl='camino';$('lvl').value='camino';store.set('bm-lvl',lvl);$('cam').hidden=true;newGame()};box.append(b)});
+  $('cam').hidden=false;$('end').hidden=true}
 $('lvl').value=lvl;
 const TOUCH=matchMedia('(pointer:coarse)').matches;
 let C,R,M,cell,base,zoom=1,grid,state,flags,revealedN,t0,timer,elapsed,flagMode=false,boom=null,mineAnim=[],kb=null,press=null,placed=false,rot=false,bbv=0,hintCell=null,hintUntil=0,hints=0,startCell=null,penalty=0;
@@ -130,7 +157,7 @@ const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let flagT={},parts=[],shakeUntil=0,waves=[];
 const ease=k=>{k=Math.min(1,Math.max(0,k));const c=1.9;return 1+(c+1)*Math.pow(k-1,3)+c*Math.pow(k-1,2)};
 function chips(x,y,col,n,pow=1){if(RM)return;const s=cell;for(let i=0;i<n;i++){const a=-Math.PI/2+(Math.random()-.5)*2.2;const v=(.12+Math.random()*.2)*pow*s/30;parts.push({k:'chip',x:x*s+s/2+(Math.random()-.5)*s*.5,y:y*s+s/2+(Math.random()-.5)*s*.5,vx:Math.cos(a)*v,vy:Math.sin(a)*v,r:Math.random()*6,vr:(Math.random()-.5)*.02,z:s*(.14+Math.random()*.16),col,t0:performance.now(),life:650+Math.random()*350})}}
-const bestKey=()=>'bm-best-'+lvl;
+const bestKey=()=>'bm-best-'+lvl+(lvl==='camino'?'-'+stage:'');
 const getBest=()=>+store.get(bestKey(),0)||0;
 let ac;
 function beep(f,d,type='square',v=.05){if(!sound)return;try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=f;g.gain.setValueAtTime(v,ac.currentTime);g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
@@ -208,6 +235,8 @@ function newGame(){
   clearInterval(timer);$('time').textContent='000';$('flags').textContent=flags;$('end').hidden=true;
   resize();
   if(lvl==='daily')setupDaily();
+  if(lvl==='camino'){const [a,b]=stT(stage);toast('Etapa '+(stage+1)+': '+STAGES[stage][0]+' · ★★ <'+a+' s · ★★★ <'+b+' s')}
+  $('again').textContent='Jugar de nuevo';$('stg').hidden=lvl!=='camino';
 }
 // reto diario: el mismo tablero para todos ese día, sin adivinar, con la zona inicial ya abierta
 function setupDaily(){
@@ -228,7 +257,7 @@ function applyMines(mine,cw,ch){
 function nbrs(x,y){const o=[];for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){const a=x+dx,b=y+dy;if((dx||dy)&&a>=0&&b>=0&&a<C&&b<R)o.push([a,b])}return o}
 // primera jugada segura: ni la casilla ni sus vecinas tienen mina, así siempre abre una zona
 function place(sx,sy){
-  const mine=generate(C,R,M,sx,sy,Math.random,noGuess);
+  const mine=generate(C,R,M,sx,sy,Math.random,noGuess||lvl==='camino');
   // generate trabaja en la orientación actual; applyMines espera orientación canónica
   const r0=rot;rot=false;applyMines(mine,C,R);rot=r0;
 }
@@ -303,11 +332,12 @@ function win(){
   flags=0;$('flags').textContent=0;
   const b=getBest();newRec=!b||elapsed<b;if(newRec)store.set(bestKey(),elapsed);
   if(lvl==='daily'){const k='bm-daily-'+today(),p=+store.get(k,0);if(!p||elapsed<p)store.set(k,elapsed)}
+  camWin=null;if(lvl==='camino'){const [a,b]=stT(stage),k=1+(elapsed<=a)+(elapsed<=b&&!hints),pr=camProg();pr.s[stage]=Math.max(pr.s[stage]|0,k);if(stage<11)pr.u=Math.max(pr.u,stage+1);store.set('bm-camino',JSON.stringify(pr));camWin=k}
   const st=addStat(true,elapsed);confetti();
   [660,880,1100].forEach((f,i)=>setTimeout(()=>beep(f,.12,'triangle',.06),i*110));
   setTimeout(()=>showEnd(true,st),1300);
 }
-let newRec=false;
+let newRec=false,camWin=null;
 function confetti(){if(RM)return;const cols=['#0ba0db','#ffffff','#e53935','#ffc83d','#3cba54'],W=C*cell,now=performance.now();for(let i=0;i<Math.min(160,C*R);i++)parts.push({k:'conf',x:Math.random()*W,y:-Math.random()*R*cell*.4,vx:(Math.random()-.5)*.08,vy:Math.random()*.05,r:Math.random()*6,vr:(Math.random()-.5)*.03,z:cell*(.18+Math.random()*.14),col:cols[i%cols.length],t0:now+Math.random()*500,life:2200+Math.random()*900})}
 function showEnd(w,st){
   $('et').textContent=w?'¡Ganaste!':'¡Boom! Perdiste';
@@ -319,6 +349,11 @@ function showEnd(w,st){
   $('ex').textContent=w?`3BV ${bbv} · ${(bbv/Math.max(1,elapsed-penalty)).toFixed(2)} 3BV/s · racha ${st.s}`+(hints?` · ${hints} pista${hints>1?'s':''}`:'')+(noGuess||lvl==='daily'?' · sin suerte':'')
     :`Despejado ${pct} % del tablero · racha a 0 (mejor ${st.ms})`;
   const t5=$('t5');t5.innerHTML='';if(st.top.length){let marked=false;st.top.forEach(v=>{const li=document.createElement('li');li.textContent=v+' s';if(w&&!marked&&v===elapsed){li.className='me';marked=true}t5.append(li)})}
+  const sd=$('cstars')||(()=>{const d=document.createElement('div');d.id='cstars';d.className='stars';$('et').after(d);return d})();
+  sd.hidden=!(w&&lvl==='camino'&&camWin);if(!sd.hidden)sd.innerHTML='★'.repeat(camWin)+'<span>'+'★'.repeat(3-camWin)+'</span>';
+  if(lvl==='camino'){$('et').textContent=w?(stage===11?'¡Chegaches a Santiago!':'¡Etapa '+(stage+1)+' superada!'):'¡Boom! Etapa '+(stage+1)+' perdida';
+    $('again').textContent=w&&stage<11?'Siguiente: '+STAGES[stage+1][0]:'Reintentar';
+    if(w&&stage===11)$('ex').textContent='Llegaste a la Praza do Obradoiro. ¡Buen Camiño! '+$('ex').textContent}
   $('end').hidden=false;$('again').focus();
 }
 function showOpts(){
@@ -353,13 +388,16 @@ function drawFlag(px,py,s){
 }
 let lastF=performance.now();
 function draw(){
-  const now=performance.now(),s=cell,dt=Math.min(50,now-lastF);lastF=now;
+  const now=performance.now(),s=cell,dt=Math.min(50,now-lastF);lastF=now;const sheen=((now/3200)%2)*(C+R+8)-4;
   ctx.fillStyle='#2f5f1f';ctx.fillRect(0,0,C*s,R*s);
   ctx.save();
   if(now<shakeUntil){const m=s*.12*(shakeUntil-now)/380;ctx.translate((Math.random()-.5)*2*m,(Math.random()-.5)*2*m)}
   for(let x=0;x<C;x++)for(let y=0;y<R;y++){
     const c=grid[x][y],px=x*s,py=y*s;
     ctx.fillStyle=c.open?sand(x,y):flagCol(x,y);ctx.fillRect(px,py,s,s);
+    if(!c.open){const e=Math.max(1,s*.08);ctx.fillStyle='rgba(255,255,255,.32)';ctx.fillRect(px,py,s,e);ctx.fillRect(px,py,e,s);ctx.fillStyle='rgba(0,45,80,.13)';ctx.fillRect(px,py+s-e,s,e);ctx.fillRect(px+s-e,py,e,s);
+      if(!RM&&(state==='ready'||state==='play')){const d=Math.abs(x+y-sheen);if(d<2){ctx.fillStyle=`rgba(255,255,255,${.16*(1-d/2)})`;ctx.fillRect(px,py,s,s)}}}
+    else{const h=(x*73+y*151)%97;ctx.fillStyle='rgba(120,80,40,.16)';for(let k=0;k<3;k++){const gx=((h*(k+3)*7)%89)/89,gy=((h*(k+5)*11)%83)/83;ctx.fillRect(px+gx*s*.8+s*.1,py+gy*s*.8+s*.1,Math.max(1,s*.05),Math.max(1,s*.05))}}
     if(!c.open&&hover&&hover[0]===x&&hover[1]===y&&(state==='play'||state==='ready')){ctx.fillStyle='rgba(255,255,255,.35)';ctx.fillRect(px,py,s,s)}
     if(press&&!c.open&&!c.flag&&Math.abs(press[0]-x)<=1&&Math.abs(press[1]-y)<=1&&state==='play'){ctx.fillStyle=sand(x,y);ctx.globalAlpha=.7;ctx.fillRect(px,py,s,s);ctx.globalAlpha=1}
   }
@@ -375,7 +413,7 @@ function draw(){
   ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`900 ${Math.floor(s*.62)}px Roboto,sans-serif`;
   for(let x=0;x<C;x++)for(let y=0;y<R;y++){
     const c=grid[x][y],px=x*s,py=y*s;
-    if(c.open&&c.n){ctx.fillStyle=NUM[c.n];ctx.fillText(c.n,px+s/2,py+s/2+s*.04)}
+    if(c.open&&c.n){ctx.fillStyle='rgba(90,55,20,.18)';ctx.fillText(c.n,px+s/2+s*.035,py+s/2+s*.075);ctx.fillStyle=NUM[c.n];ctx.fillText(c.n,px+s/2,py+s/2+s*.04)}
     if(c.q&&!c.open&&!c.flag){ctx.fillStyle='#455a64';ctx.fillText('?',px+s/2,py+s/2+s*.04)}
     if(c.flag&&!c.open){
       const wrong=state==='over'&&!c.mine;
@@ -475,8 +513,9 @@ cv.addEventListener('wheel',e=>{if(!TOUCH||base>=26)return;e.preventDefault();se
 // pausa el reloj si se cambia de pestaña
 let hiddenAt=0;document.addEventListener('visibilitychange',()=>{if(state!=='play')return;if(document.hidden){hiddenAt=performance.now();clearInterval(timer)}else if(hiddenAt){t0+=performance.now()-hiddenAt;hiddenAt=0;clearInterval(timer);timer=setInterval(tick,250)}});
 
-$('lvl').onchange=()=>{lvl=$('lvl').value;store.set('bm-lvl',lvl);newGame();$('lvl').blur()};
-$('again').onclick=newGame;
+$('lvl').onchange=()=>{lvl=$('lvl').value;store.set('bm-lvl',lvl);newGame();$('lvl').blur();if(lvl==='camino')showStages()};
+$('again').onclick=()=>{if(lvl==='camino'&&state==='won'&&stage<11)setStage(stage+1);newGame()};
+$('stg').onclick=showStages;$('cc').onclick=()=>{$('cam').hidden=true};
 $('look').onclick=()=>{$('end').hidden=true};
 $('fm').onclick=()=>{flagMode=!flagMode;$('fm').setAttribute('aria-pressed',flagMode)};
 $('hb').onclick=hint;
@@ -488,6 +527,7 @@ const DIRS={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
 addEventListener('keydown',e=>{
   if(e.target.tagName==='SELECT')return;
   if(!$('opts').hidden){if(e.key==='Escape')$('opts').hidden=true;return}
+  if(!$('cam').hidden){if(e.key==='Escape')$('cam').hidden=true;return}
   if(!$('end').hidden){if((e.key==='Enter'||e.key===' ')&&document.activeElement!==$('again')&&document.activeElement!==$('look')){e.preventDefault();newGame()}if(e.key==='Escape')$('end').hidden=true;return}
   if(e.key==='n'||e.key==='N'){newGame();return}
   if(e.key==='h'||e.key==='H'){hint();return}
@@ -498,7 +538,7 @@ addEventListener('keydown',e=>{
 });
 
 newGame();requestAnimationFrame(draw);
-window.__bm={get grid(){return grid},get state(){return state},solve,generate,get C(){return C},get R(){return R},get cell(){return cell},get zoom(){return zoom},hint,newGame};
+window.__bm={showStages,get stage(){return stage},get grid(){return grid},get state(){return state},solve,generate,get C(){return C},get R(){return R},get cell(){return cell},get zoom(){return zoom},hint,newGame};
 }
 </script>
 <a id="volver-indice" href="../" aria-label="Volver a Mis juegos" title="Volver a Mis juegos" style="position:fixed;z-index:2147483647;top:50%;left:env(safe-area-inset-left,0px);transform:translateY(-50%);width:26px;height:46px;border-radius:0 23px 23px 0;padding-right:3px;background:rgba(0,0,0,.45);color:#fff;display:flex;align-items:center;justify-content:center;text-decoration:none;font:700 17px/1 system-ui,sans-serif;opacity:.7;-webkit-tap-highlight-color:transparent;box-shadow:0 1px 4px rgba(0,0,0,.3)" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.7">&#8592;</a></body>
