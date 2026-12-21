@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>Sumidoiro</title>
-<meta name="claude:search" content="Juego arcade 3D de agujero negro en Galicia con cámara inclinada, parecido a hole.io. Mueves un sumidero que se traga peregrinos, gallinas, coches, vacas, hórreos, casas, edificios, aerogeneradores, barcos, un faro y la catedral para crecer, mientras 11 agujeros rivales con IA hacen lo mismo y pueden tragarte. Modos Clásico, Batalla y Solo, combos, poderes (queimada, imán, estrella), misiones por ronda, niveles de jugador con 12 aspectos desbloqueables, música, coches y gente que se mueven, colores y récords. Ratón, teclado o joystick táctil.">
+
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--ink:#fff;--acc:#ff8a3d;--deep:#14102b;--teal:#5ce1d6}
@@ -565,7 +565,7 @@ const gl=$('gl');
 let R3=null;
 try{R3=new THREE.WebGLRenderer({canvas:gl,antialias:true,stencil:true,alpha:false,powerPreference:'high-performance'})}catch(e){R3=null}
 const PITCH=1.1,FOV=50,CAP=9000,KD={box:0,cyl:1,sph:2,cone:3,pyr:4};
-let scene,camera,inst,shMesh,maskMat,maskGeo,quadGeo,magGeo,view={x0:0,x1:W,y0:0,y1:H},pwv=[],h3=[];
+let instG=[],scene,camera,inst,shMesh,maskMat,maskGeo,quadGeo,magGeo,view={x0:0,x1:W,y0:0,y1:H},pwv=[],h3=[];
 const _B=new THREE.Matrix4(),_L=new THREE.Matrix4(),_M=new THREE.Matrix4(),_p=new THREE.Vector3(),_s=new THREE.Vector3(),_v=new THREE.Vector3(),_ax=new THREE.Vector3(),
  _q=new THREE.Quaternion(),_qs=new THREE.Quaternion(),_qy=new THREE.Quaternion(),_qt=new THREE.Quaternion(),AY=new THREE.Vector3(0,1,0),AX=new THREE.Vector3(1,0,0);
 const HC={},hc=n=>{if(typeof n==='string')n=parseInt(n.slice(1,7),16);let c=HC[n];if(!c){const k=new THREE.Color(n);c=HC[n]=[k.r,k.g,k.b]}return c};
@@ -589,6 +589,12 @@ function init3d(){
  const geos=[new THREE.BoxGeometry(1,1,1).translate(0,.5,0),new THREE.CylinderGeometry(1,1,1,14).translate(0,.5,0),new THREE.SphereGeometry(1,12,9),new THREE.ConeGeometry(1,1,12).translate(0,.5,0),new THREE.ConeGeometry(1,1,4).rotateY(PI/4).translate(0,.5,0)];
  const mat=new THREE.MeshLambertMaterial({color:0xffffff});
  inst=geos.map(g=>{const m=new THREE.InstancedMesh(g,mat,CAP);m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);m.setColorAt(0,new THREE.Color(1,1,1));m.instanceColor.setUsage(THREE.DynamicDrawUsage);m.frustumCulled=false;m.count=0;scene.add(m);return{mesh:m,n:0}});
+ // copia translúcida para lo que tapa a un agujero (alfa por instancia)
+ const gmat=new THREE.MeshLambertMaterial({color:0xffffff,transparent:true});
+ gmat.onBeforeCompile=sh=>{sh.vertexShader='attribute float ia;varying float vIa;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvIa=ia;');
+  sh.fragmentShader='varying float vIa;\n'+sh.fragmentShader.replace('#include <dithering_fragment>','#include <dithering_fragment>\ngl_FragColor.a*=vIa;')};
+ instG=geos.map(g0=>{const g=g0.clone(),ia=new THREE.InstancedBufferAttribute(new Float32Array(GCAP),1);ia.setUsage(THREE.DynamicDrawUsage);g.setAttribute('ia',ia);
+  const m=new THREE.InstancedMesh(g,gmat,GCAP);m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);m.setColorAt(0,new THREE.Color(1,1,1));m.instanceColor.setUsage(THREE.DynamicDrawUsage);m.frustumCulled=false;m.count=0;m.renderOrder=30;scene.add(m);return{mesh:m,n:0,ia}});
  shMesh=new THREE.InstancedMesh(new THREE.CircleGeometry(1,14).rotateX(-PI/2),new THREE.MeshBasicMaterial(Object.assign({color:0x000000,transparent:true,opacity:.27,depthWrite:false},cut)),CAP);
  shMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);shMesh.frustumCulled=false;shMesh.count=0;shMesh.renderOrder=-4;scene.add(shMesh);
  resize3d();
@@ -629,7 +635,8 @@ function mkPrims(o){
  let hl=0,hw=0,hh=0;for(const q of p){const e=q[0]===0?.5:q[0]===4?.707:1,ez=q[0]===0?.5:q[0]===4?.707:1;hl=Math.max(hl,Math.abs(q[1])+q[4]*e);hw=Math.max(hw,Math.abs(q[3])+q[6]*ez);hh=Math.max(hh,q[2]+q[5]*(q[0]===2?1:1))}
  o.hl=hl;o.hw=hw;o.hh=hh;return o.pr=p;
 }
-function put(k,m,col,f){const I=inst[k];if(I.n>=CAP)return;const n=I.n;m.toArray(I.mesh.instanceMatrix.array,n*16);const ca=I.mesh.instanceColor.array,j=n*3;ca[j]=col[0]*f;ca[j+1]=col[1]*f;ca[j+2]=col[2]*f;I.n=n+1}
+const GCAP=1200;let ghost=0;
+function put(k,m,col,f){const I=ghost?instG[k]:inst[k];if(I.n>=(ghost?GCAP:CAP))return;const n=I.n;if(ghost)I.ia.array[n]=ghost;m.toArray(I.mesh.instanceMatrix.array,n*16);const ca=I.mesh.instanceColor.array,j=n*3;ca[j]=col[0]*f;ca[j+1]=col[1]*f;ca[j+2]=col[2]*f;I.n=n+1}
 function emit(o,X,Y,Z,yaw,tx,tz,ta,sc,f){
  const p=o.pr||mkPrims(o);
  _qy.setFromAxisAngle(AY,-yaw);
@@ -673,7 +680,7 @@ function paintHole(h,m){
  m.tex.needsUpdate=true;
 }
 function sync3d(){
- for(const I of inst)I.n=0;shMesh.count=0;pwv=[];
+ for(const I of inst)I.n=0;for(const I of instG)I.n=0;shMesh.count=0;pwv=[];const now3=performance.now(),dt3=Math.min(.1,(now3-(sync3d.t||now3))/1000);sync3d.t=now3;
  const live=holes.filter(h=>h.alive);
  // agujeros
  for(const h of holes){const m=hole3(h);m.g.visible=!!h.alive&&!h.out;if(!m.g.visible)continue;
@@ -696,8 +703,12 @@ function sync3d(){
   else if(o.t==='barco')Y=Math.sin(gt*1.4+o.v*7)*o.r*.04;
   if(sink)Y-=sink*Math.min(o.r*.5,o.hh?o.hh*.35:o.r*.4);
   const yaw=o.a+ea,X=o.x+ex,Z=o.y+ey;
-  emit(o,X,Y,Z,yaw,tx,tz,ta,1,1);
-  if(!o.pr)mkPrims(o);shadow(o,X,Z,yaw,1);
+  if(!o.pr)mkPrims(o);
+  // ¿tapa a un agujero visto desde la cámara? entonces se vuelve translúcido
+  let hid=0;if(o.r>=20&&o.t!=='pw'&&!sink)for(const h of live){const w=Math.max(o.hl,o.hw),dz=o.y-h.y;if(Math.abs(o.x-h.x)<w+h.dr*.55&&dz>-w-h.dr*.3&&dz<o.hh/1.965+w*.6){hid=1;break}}
+  o.gh=o.gh===undefined?hid:o.gh+(hid-o.gh)*Math.min(1,dt3*9);
+  ghost=o.gh>.03?1-.68*o.gh:0;emit(o,X,Y,Z,yaw,tx,tz,ta,1,1);ghost=0;
+shadow(o,X,Z,yaw,1);
  });
  // cayendo
  for(const o of objs){if(o.fall===undefined)continue;const h=o.by;if(!h.alive)continue;
@@ -705,6 +716,7 @@ function sync3d(){
   const dx=h.x-o.x,dy=h.y-o.y,d=Math.hypot(dx,dy)||1;
   emit(o,o.x,-e2*(o.r*2.4+24)+o.r*.15*(1-e),o.y,o.a+e2*2.5*(o.sp||1),dx/d,dy/d,e*1.1,sc,Math.max(.12,1-e2*.85))}
  for(const I of inst){I.mesh.count=I.n;I.mesh.instanceMatrix.needsUpdate=true;I.mesh.instanceColor.needsUpdate=true}
+ for(const I of instG){I.mesh.count=I.n;I.mesh.visible=I.n>0;I.mesh.instanceMatrix.needsUpdate=true;I.mesh.instanceColor.needsUpdate=true;I.ia.needsUpdate=true}
  shMesh.instanceMatrix.needsUpdate=true;
 }
 function render(){
