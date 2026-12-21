@@ -103,6 +103,12 @@ button:focus-visible{outline:3px solid var(--cream);outline-offset:3px}
 .popup.show{animation:pop 1.1s ease-out forwards}
 @keyframes pop{0%{opacity:0;transform:translate(-50%,-35%) scale(.85)}15%{opacity:1;transform:translate(-50%,-50%) scale(1.04)}70%{opacity:1;transform:translate(-50%,-55%)}100%{opacity:0;transform:translate(-50%,-85%)}}
 
+.rival{display:flex;flex-direction:column;gap:6px;align-items:center;color:var(--cream)}.rival[hidden]{display:none}
+.rival .label{align-self:stretch;display:flex;justify-content:space-between;gap:6px;white-space:nowrap}
+#rivCv{display:block;border-radius:6px}
+#rivMsg{font-family:var(--font-ui);font-weight:700;font-size:14px;min-height:18px;color:var(--mustard)}
+.wrap .rival{background:var(--panel);border-radius:10px;padding:6px;margin-left:8px;align-self:flex-start;box-shadow:0 3px 0 var(--ink)}
+.wrap .rival .label{font-size:10px;letter-spacing:.02em}.wrap #rivMsg{font-size:11px;min-height:14px}
 .pad{display:none;flex:none;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px}
 .pad button{height:58px;border:0;border-radius:12px;background:var(--panel);color:var(--cream);box-shadow:0 4px 0 var(--ink);display:grid;place-items:center;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer;
   font-family:var(--font-ui);font-weight:700;font-size:14px;text-transform:uppercase;letter-spacing:.04em}
@@ -142,7 +148,8 @@ button:focus-visible{outline:3px solid var(--cream);outline-offset:3px}
   .carta-m{display:block}
   .card{padding:14px 12px 12px;gap:8px}
   .card h2{font-size:20px}
-  .overlay{padding:8px}
+  .overlay{padding:12px;position:fixed;inset:0;z-index:5;border-radius:0}
+  .card{max-width:300px;max-height:100%;overflow:auto}
 }
 @media (prefers-reduced-motion:reduce){
   @keyframes pop{0%{opacity:0;transform:translate(-50%,-50%)}15%{opacity:1}70%{opacity:1}100%{opacity:0;transform:translate(-50%,-50%)}}
@@ -202,8 +209,8 @@ button:focus-visible{outline:3px solid var(--cream);outline-offset:3px}
             <div class="card" role="dialog" aria-labelledby="ovTitle">
               <h2 id="ovTitle">¿Encendemos la plancha?</h2>
               <p id="ovText">Encaja los perritos y completa filas para servirlas. Cada pieza es una salchicha distinta.</p>
-              <div class="lvpick" id="mdPick"><span class="label">Modo</span><div class="lvgrid" id="mdGrid" role="group" aria-label="Modo" style="grid-template-columns:repeat(3,1fr)"></div></div>
-              <div class="lvpick" id="lvPick"><span class="label">Nivel inicial</span><div class="lvgrid" id="lvGrid" role="group" aria-label="Nivel inicial"></div></div>
+              <div class="lvpick" id="mdPick"><span class="label">Modo</span><div class="lvgrid" id="mdGrid" role="group" aria-label="Modo" style="grid-template-columns:repeat(2,1fr)"></div></div>
+              <div class="lvpick" id="lvPick"><span class="label" id="lvLbl">Nivel inicial</span><div class="lvgrid" id="lvGrid" role="group" aria-label="Nivel inicial"></div></div>
               <button class="btn" id="ovBtn" type="button">Empezar</button>
               <p class="hint" id="ovHint"></p>
             </div>
@@ -211,9 +218,10 @@ button:focus-visible{outline:3px solid var(--cream);outline-offset:3px}
         </div>
       </div>
 
-      <section class="panel next" aria-label="Siguientes piezas">
+      <section class="panel next" id="nextPanel" aria-label="Siguientes piezas">
         <span class="label">Siguiente</span>
         <canvas id="nextCv" aria-hidden="true"></canvas>
+        <div class="rival" id="rival" hidden><span class="label">Rival</span><canvas id="rivCv" role="img" aria-label="Plancha del rival"></canvas><div id="rivMsg"></div></div>
       </section>
 
     </main>
@@ -243,6 +251,7 @@ const TYPES = {
   S: { name: 'Vegana',    sauce: 'mostaza', c: '#6FA23A', dk: '#365A14', lt: '#A9D676' },
   Z: { name: 'Chorizo',   sauce: 'mostaza', c: '#DA3B1F', dk: '#7E1508', lt: '#FF8A68' },
   J: { name: 'Bratwurst', sauce: 'kétchup', c: '#F2EADB', dk: '#9C8A6C', lt: '#FFFFFF' },
+  Q: { name: 'Quemado',   sauce: 'mostaza', c: '#4A4441', dk: '#14100F', lt: '#6E6662' },
   L: { name: 'Morcilla',  sauce: 'mostaza', c: '#43263A', dk: '#120610', lt: '#7B5370' },
 };
 const ORDER = ['I', 'O', 'T', 'S', 'Z', 'J', 'L'];
@@ -287,6 +296,7 @@ const wrap = $('wrap'), stage = $('stage');
 const nextCv = $('nextCv');
 const overlay = $('overlay'), ovTitle = $('ovTitle'), ovText = $('ovText'), ovBtn = $('ovBtn'), ovHint = $('ovHint');
 const popEl = $('popup');
+const ovStart = ovText.textContent;
 const elScore = $('score'), elLines = $('lines'), elLevel = $('level'), elBest = $('best');
 const bg = document.createElement('canvas');
 const lockCv = document.createElement('canvas'), lockCtx = lockCv.getContext('2d');
@@ -302,8 +312,8 @@ let dropAcc = 0, lockTimer = 0, lockResets = 0, lowestY = 0;
 let dir = 0, heldL = false, heldR = false, das = 0, arr = 0, soft = false;
 let cs = 24, dpr = 1, mobile = false, dirty = true, hudDirty = true, last = 0;
 let combo = -1, b2b = false, lastRot = false, tspinNow = false, gameTime = 0, mode = 'mar';
-try { mode = localStorage.getItem('perritris-mode') || 'mar'; if (!['mar','spr','ult'].includes(mode)) mode = 'mar'; } catch (e) {}
-const MODES = { mar: 'Maratón', spr: 'Sprint 40', ult: 'Ultra 2:00' };
+try { mode = localStorage.getItem('perritris-mode') || 'mar'; if (!['mar','spr','ult','duo'].includes(mode)) mode = 'mar'; } catch (e) {}
+const MODES = { mar: 'Maratón', spr: 'Sprint 40', ult: 'Ultra 2:00', duo: 'Duelo' };
 const fmtT = ms => { const s = Math.floor(ms / 1000), c = Math.floor(ms % 1000 / 10); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + (mode === 'spr' ? '.' + String(c).padStart(2, '0') : ''); };
 const holdCv = $('holdCv'), grill = $('grill'), elCombo = $('combo');
 // ---------- sonido ----------
@@ -348,9 +358,9 @@ for (let i = 1; i <= MAX_START; i++) {
 }
 setStart(startLevel);
 const mdGrid = $('mdGrid'), mdPick = $('mdPick');
-function setMode(m) { mode = m; try { localStorage.setItem('perritris-mode', m); } catch (e) {} mdGrid.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === m))); try { best = parseInt(localStorage.getItem(bestKey()), 10) || 0; } catch (e) { best = 0; } hudDirty = true; }
+function setMode(m) { mode = m; try { localStorage.setItem('perritris-mode', m); } catch (e) {} mdGrid.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === m))); try { best = parseInt(localStorage.getItem(bestKey()), 10) || 0; } catch (e) { best = 0; } hudDirty = true; $('lvLbl').textContent = m === 'duo' ? 'Nivel del rival' : 'Nivel inicial'; lvPick.hidden = state !== 'playing' && (m === 'spr' || m === 'ult'); if (state !== 'playing') { showRival(); ovHintDuo(); } }
 for (const m of Object.keys(MODES)) { const b = document.createElement('button'); b.type = 'button'; b.dataset.m = m; b.textContent = MODES[m]; b.style.fontSize = '13px'; b.addEventListener('click', () => setMode(m)); mdGrid.append(b); }
-function bestKey() { return mode === 'mar' ? 'perritris-best' : mode === 'ult' ? 'perritris-best-ult' : 'perritris-best-spr'; }
+function bestKey() { return mode === 'mar' ? 'perritris-best' : mode === 'ult' ? 'perritris-best-ult' : mode === 'duo' ? 'perritris-best-duo' : 'perritris-best-spr'; }
 
 const emptyBoard = () => Array.from({ length: ROWS }, () => Array(COLS).fill(null));
 function refill() {
@@ -368,6 +378,101 @@ function collides(t, r, x, y) {
   }
   return false;
 }
+// ---------- duelo contra la máquina ----------
+const RCOL = { I: '#EE8F96', O: '#8A3A28', T: '#F0C98A', S: '#6FA23A', Z: '#DA3B1F', J: '#F2EADB', L: '#7B5370', Q: '#5a524e' };
+const rivEl = $('rival'), rivCv = $('rivCv'), rctx = rivCv.getContext('2d');
+let riv = null, pend = [], sentN = 0, won = false, rcs = 12;
+const rivMs = lv => 2500 * Math.pow(0.36 / 2.5, (lv - 1) / 9); // de 2,5 s a 0,36 s por pieza
+const comboG = [0, 0, 1, 1, 2, 2, 3, 3, 4];
+function attackOf(n, ts, btb, cb, perfect) { return n ? (ts ? [0, 2, 4, 6][n] : [0, 0, 1, 2, 4][n]) + (btb ? 1 : 0) + comboG[Math.min(8, Math.max(0, cb))] + (perfect ? 6 : 0) : 0; }
+function newRival() { riv = { b: Array.from({ length: VIS }, () => Array(COLS).fill('')), q: [], hold: '', acc: -1200, combo: -1, b2b: false, pend: [], dead: false, flash: 0, lv: startLevel, sent: 0 }; rivMsg(''); drawRival(); }
+function rivBag() { while (riv.q.length < 4) { const g = ORDER.slice(); for (let i = 6; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [g[i], g[j]] = [g[j], g[i]]; } riv.q.push(...g); } }
+// todas las formas de dejar caer la pieza t: [tablero, filas, y]
+function rivDrops(b, t) {
+  const out = [], top = Array(COLS).fill(VIS);
+  for (let x = 0; x < COLS; x++) for (let y = 0; y < VIS; y++) if (b[y][x]) { top[x] = y; break; }
+  for (let ro = 0; ro < (t === 'O' ? 1 : t === 'I' || t === 'S' || t === 'Z' ? 2 : 4); ro++) {
+    const cs_ = ROT[t][ro], mx = Math.min(...cs_.map(c => c[0])), Mx = Math.max(...cs_.map(c => c[0]));
+    for (let x = -mx; x + Mx < COLS; x++) {
+      let y = VIS; for (const [cx, cy] of cs_) y = Math.min(y, top[x + cx] - 1 - cy);
+      if (cs_.some(([, cy]) => y + cy < 0)) continue;
+      let nb = b.slice(); for (const [cx, cy] of cs_) { const Y = y + cy; if (nb[Y] === b[Y]) nb[Y] = b[Y].slice(); nb[Y][x + cx] = t; }
+      const keep = nb.filter(w => w.includes('')), n = VIS - keep.length;
+      if (n) { nb = keep; while (nb.length < VIS) nb.unshift(Array(COLS).fill('')); }
+      out.push([nb, n]);
+    }
+  }
+  return out;
+}
+function rivEval(b) {
+  let holes = 0, bump = 0, agg = 0, mxh = 0, prev = -1, cover = 0, wells = 0; const hs = [];
+  for (let x = 0; x < COLS; x++) { let h = 0, seen = 0; for (let y = 0; y < VIS; y++) { if (b[y][x]) { if (!h) h = VIS - y; seen++; } else if (seen) { holes++; cover += Math.min(4, seen); } } hs.push(h); agg += h; mxh = Math.max(mxh, h); }
+  for (let x = 0; x < COLS; x++) { if (x && x < COLS - 1) bump += Math.abs(hs[x] - hs[x - 1]); const l = x ? hs[x - 1] : 99, r = x < COLS - 1 ? hs[x + 1] : 99, w = Math.min(l, r) - hs[x]; if (x < COLS - 1 && w > 2) wells += w - 2; }
+  const low = mxh < 11 && !holes; // con sitio, deja libre la columna derecha para la pieza larga
+  return -holes * 7 - cover * 1.1 - bump * 1.05 - wells * 2.2 - (low ? hs[9] * 2.4 : Math.abs(hs[9] - hs[8]) * .7 + agg * .22) - (mxh > 11 ? (mxh - 11) * (mxh - 11) * 1.3 : 0);
+}
+const rivLines = (n, h) => h > 10 ? [0, 5, 10, 16, 30][n] : [0, -5, -2, 3, 34][n];
+function rivThink() {
+  const R = riv, b = R.b, h = VIS - Math.max(0, b.findIndex(w => w.some(Boolean)) < 0 ? VIS : b.findIndex(w => w.some(Boolean)));
+  rivBag();
+  const a = R.q[0], alt = R.lv >= 3 ? (R.hold || R.q[1]) : '', opts = [];
+  for (const [t, useHold] of [[a, false], [alt, true]]) {
+    if (!t) continue; const nx = useHold && !R.hold ? R.q[2] : R.q[1];
+    let c = rivDrops(b, t).map(([nb, n]) => ({ nb, n, useHold, v: rivEval(nb) + rivLines(n, h) }));
+    if (R.lv >= 5) { c.sort((p, q) => q.v - p.v); c = c.slice(0, 7); for (const o of c) { let m = -1e9; for (const [b2, n2] of rivDrops(o.nb, nx)) m = Math.max(m, rivEval(b2) + rivLines(n2, h)); o.v = rivLines(o.n, h) + m; } }
+    opts.push(...c);
+    if (useHold ? false : alt === a) break;
+  }
+  if (!opts.length) return null;
+  opts.sort((p, q) => q.v - p.v);
+  const err = Math.max(0, .3 - R.lv * .04); // los niveles bajos se equivocan
+  return Math.random() < err ? opts[Math.min(opts.length - 1, 1 + Math.floor(Math.random() * 5))] : opts[0];
+}
+function rivStep() {
+  const R = riv, o = rivThink();
+  if (!o) { rivLose(); return; }
+  if (o.useHold) { if (R.hold) { const k = R.hold; R.hold = R.q[0]; R.q.shift(); void k; } else { R.hold = R.q[0]; R.q.splice(0, 2); } } else R.q.shift();
+  R.b = o.nb;
+  if (o.n) {
+    R.combo++; const btb = o.n === 4 && R.b2b; R.b2b = o.n === 4;
+    let g = attackOf(o.n, false, btb, R.combo, R.b.every(w => w.every(c => !c)));
+    R.flash = 1; while (g > 0 && R.pend.length) { const k = Math.min(g, R.pend[0]); R.pend[0] -= k; g -= k; if (!R.pend[0]) R.pend.shift(); }
+    if (g > 0) { pend.push(g); R.sent += g; rivMsg('Te manda ' + g); tone(170, .18, 'sawtooth', .05, 0, 110); }
+  } else {
+    R.combo = -1; let room = 8;
+    while (R.pend.length && room > 0) { const k = Math.min(room, R.pend[0]), hole = Math.floor(Math.random() * COLS); room -= k; R.pend[0] -= k; if (!R.pend[0]) R.pend.shift();
+      const over = R.b.slice(0, k).some(w => w.some(Boolean)); R.b = R.b.slice(k); for (let i = 0; i < k; i++) R.b.push(Array.from({ length: COLS }, (_, x) => x === hole ? '' : 'Q')); if (over) { rivLose(); return; } }
+  }
+  drawRival();
+}
+function rivLose() { if (state !== 'playing') return; riv.dead = true; won = true; drawRival(); gameOver(); }
+function rivMsg(t) { $('rivMsg').textContent = t; }
+function sendGarbage(g) { // lo que mandas anula primero lo que te viene
+  if (g <= 0 || !riv) return;
+  while (g > 0 && pend.length) { const k = Math.min(g, pend[0]); pend[0] -= k; g -= k; if (!pend[0]) pend.shift(); }
+  if (g > 0) { riv.pend.push(g); sentN += g; rivMsg('Le mandas ' + g); drawRival(); }
+}
+function takeGarbage() {
+  let room = 8, any = false;
+  while (pend.length && room > 0) {
+    const k = Math.min(room, pend[0]), hole = Math.floor(Math.random() * COLS); room -= k; pend[0] -= k; if (!pend[0]) pend.shift(); any = true;
+    if (board.slice(0, k).some(w => w.some(Boolean))) { board.splice(0, k); while (board.length < ROWS) board.push(Array(COLS).fill(null)); dirty = true; return false; }
+    board.splice(0, k);
+    for (let i = 0; i < k; i++) board.push(Array.from({ length: COLS }, (_, x) => { if (x === hole) return null; const m = (x < COLS - 1 && x + 1 !== hole ? R : 0) | (x > 0 && x - 1 !== hole ? L : 0); return { t: 'Q', m, s: m, d: 0 }; }));
+  }
+  if (any) { dirty = true; jolt('shake'); buzz(30); tone(110, .2, 'sawtooth', .07, 0, 60); }
+  return true;
+}
+function drawRival() {
+  if (!riv || rivEl.hidden) return;
+  const s = rcs, W = s * COLS, H = s * VIS, g = rctx; g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = '#1A1513'; g.fillRect(0, 0, W, H); g.fillStyle = 'rgba(255,240,220,.05)'; for (let y = 1; y < VIS; y++) g.fillRect(0, y * s, W, 1);
+  for (let y = 0; y < VIS; y++) for (let x = 0; x < COLS; x++) { const t = riv.b[y][x]; if (!t) continue; g.fillStyle = BUN; if (t === 'Q') g.fillStyle = '#2f2926'; g.beginPath(); rrect(g, x * s + .5, y * s + .5, s - 1, s - 1, s * .28); g.fill(); g.fillStyle = RCOL[t]; g.beginPath(); rrect(g, x * s + s * .22, y * s + s * .22, s * .56, s * .56, s * .2); g.fill(); }
+  const p = riv.pend.reduce((a, c) => a + c, 0); if (p) { g.fillStyle = '#ff4a2a'; g.fillRect(0, H - Math.min(VIS, p) * s, Math.max(2, s * .3), Math.min(VIS, p) * s); }
+  if (riv.dead) { g.fillStyle = 'rgba(18,12,10,.7)'; g.fillRect(0, 0, W, H); }
+}
+function showRival() { const on = mode === 'duo'; if (rivEl.hidden === on) { rivEl.hidden = !on; if (on && !riv) newRival(); queueLayout(); } }
+function ovHintDuo() { if (ovBtn.dataset.kind === 'pause') return; const d = mode === 'duo'; if (d) ovText.textContent = 'Haz 2 filas o más de golpe y le mandas perritos quemados al rival. Gana quien aguante.'; else if (ovBtn.dataset.kind === 'start') ovText.textContent = ovStart; }
 const pieceCells = p => ROT[p.t][p.r].map(([x, y]) => [p.x + x, p.y + y]);
 
 // Conexiones de pan (m), de salchicha (s) y esquinas rellenas (d) dentro de una pieza
@@ -513,6 +618,7 @@ function render() {
     drawCells(ctx, computeMasks(pieceCells(cur), cur.t), cs, 0, -HID * cs);
   }
   if (clearing) drawClearing(W);
+  if (mode === 'duo' && state !== 'idle') { const p = Math.min(VIS, pend.reduce((a, c) => a + c, 0)); if (p) { ctx.fillStyle = Math.floor(last / 160) % 2 ? '#ff4a2a' : '#c3281b'; ctx.fillRect(0, H - p * cs, Math.max(4, cs * .2), p * cs); } }
   if (hudDirty) updateHUD();
 }
 function drawClearing(W) {
@@ -566,15 +672,19 @@ function layout() {
   mobile = mq.matches;
   dpr = Math.min(3, window.devicePixelRatio || 1);
   cv.style.width = '0px'; cv.style.height = '0px';
-  const ww = wrap.clientWidth, wh = wrap.clientHeight, FR = 12;
-  let c = mobile ? Math.floor(Math.min((ww - FR) / COLS, (wh - FR) / VIS)) : Math.floor((wh - FR) / VIS);
+  const rv = !rivEl.hidden;
+  if (rv) { const home = mobile ? wrap : $('nextPanel'); if (rivEl.parentNode !== home) home.append(rivEl);
+    rcs = mobile ? Math.max(5, Math.min(8, Math.floor(wrap.clientWidth * .17 / COLS))) : Math.max(7, Math.min(13, Math.floor((stage.clientHeight - 300) / VIS)));
+    rivCv.style.width = rcs * COLS + 'px'; rivCv.style.height = rcs * VIS + 'px'; rivCv.width = Math.round(rcs * COLS * dpr); rivCv.height = Math.round(rcs * VIS * dpr); }
+  const ww = wrap.clientWidth, wh = wrap.clientHeight, FR = 12, rw = rv && mobile ? rcs * COLS + 20 : 0;
+  let c = mobile ? Math.floor(Math.min((ww - FR - rw) / COLS, (wh - FR) / VIS)) : Math.floor((wh - FR) / VIS);
   cs = Math.max(12, Math.min(36, c || 12));
   const W = cs * COLS, H = cs * VIS;
   cv.style.width = W + 'px'; cv.style.height = H + 'px';
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
   sizeLayer(bg); sizeLayer(lockCv); sizeLayer(scratch);
   buildBg(); dirty = true;
-  drawSide(); drawMenus(); render();
+  drawSide(); drawMenus(); render(); drawRival();
   ovHint.textContent = (mobile || coarse.matches) ? 'En la plancha: toca para girar, arrastra para mover, desliza abajo para soltar y arriba para guardar.' : '← → mover · ↑ girar · Espacio soltar · C guardar';
 }
 let layoutQueued = false;
@@ -593,7 +703,7 @@ function newGame() {
   hold = null; holdUsed = false; score = 0; lines = 0; level = startLevel; newRecord = false; combo = -1; b2b = false; elCombo.textContent = '';
   clearing = null; soft = false; dir = 0; heldL = heldR = false;
   sprintDone = false; gameTime = 0; $('tm').textContent = mode === 'ult' ? '2:00' : '0:00'; lastRot = false; tspinNow = false; if (mode === 'spr' || mode === 'ult') level = 1;
-  setMode(mode);
+  setMode(mode); won = false; pend = []; sentN = 0; if (mode === 'duo') { level = 1; newRival(); }
   state = 'playing'; overlay.hidden = true;
   spawn(); dirty = true; hudDirty = true; drawSide();
 }
@@ -637,7 +747,7 @@ function lockPiece(hard) {
   const full = [];
   for (let y = 0; y < ROWS; y++) if (board[y].every(Boolean)) full.push(y);
   if (full.length) { clearing = { rows: full, t: 0 }; SFX.clear(full.length); buzz(full.length === 4 ? [40, 30, 60] : 25); if (full.length === 4) jolt('shake'); }
-  else { if (tspinNow) { const pts = 400 * level; score += pts; hudDirty = true; popup('¡T-spin!', '+' + fmt(pts)); SFX.level(); } spawn(); if (combo >= 1) elCombo.textContent = ''; combo = -1; }
+  else { if (tspinNow) { const pts = 400 * level; score += pts; hudDirty = true; popup('¡T-spin!', '+' + fmt(pts)); SFX.level(); } if (mode === 'duo' && !takeGarbage()) { gameOver(); return; } spawn(); if (combo >= 1) elCombo.textContent = ''; combo = -1; }
   drawSide();
 }
 function finishClear() {
@@ -659,6 +769,7 @@ function finishClear() {
   const perfect = board.every(row => row.every(c => !c));
   if (perfect) pts += [0, 800, 1200, 1800, 2000][n] * level;
   b2b = hard;
+  if (mode === 'duo') sendGarbage(attackOf(n, ts, btb, combo, perfect));
   score += pts; lines += n; level = (mode === 'mar' ? startLevel : 1) + Math.floor(lines / 10);
   if (mode === 'spr' && lines >= 40) { hudDirty = true; sprintDone = true; }
   let title = ['', '¡Servido!', '¡Ración doble!', '¡Triple con todo!', '¡Perritris!'][n];
@@ -673,27 +784,33 @@ function finishClear() {
 }
 let sprintDone = false;
 function gameOver() {
-  state = 'over'; soft = false; dir = 0; SFX.over(); buzz(200);
+  state = 'over'; soft = false; dir = 0; if (won) SFX.clear(4); else SFX.over(); buzz(200);
   let val = score; if (mode === 'spr') val = sprintDone ? Math.max(1, 3600000 - Math.round(gameTime)) : 0;
+  if (mode === 'duo') val = won ? riv.lv : 0;
   if (val > best) { best = val; newRecord = val > 0; try { localStorage.setItem(bestKey(), String(best)); } catch (e) {} }
-  hudDirty = true; showOverlay('over');
+  hudDirty = true; overAt = performance.now(); showOverlay('over');
 }
 function pause() { if (state !== 'playing') return; state = 'paused'; soft = false; dir = 0; heldL = heldR = false; showOverlay('pause'); }
 function resume() { if (state !== 'paused') return; state = 'playing'; overlay.hidden = true; }
 function showOverlay(kind) {
-  overlay.hidden = false; ovBtn.dataset.kind = kind; lvPick.hidden = kind === 'pause' || mode !== 'mar'; mdPick.hidden = kind === 'pause';
+  overlay.hidden = false; ovBtn.dataset.kind = kind; lvPick.hidden = kind === 'pause' || (mode !== 'mar' && mode !== 'duo'); mdPick.hidden = kind === 'pause';
   if (kind === 'pause') { ovTitle.textContent = 'En pausa'; ovText.textContent = 'Los perritos te esperan en la plancha.'; ovBtn.textContent = 'Seguir'; }
   else if (kind === 'over') {
     ovTitle.textContent = mode === 'ult' && gameTime >= 120000 ? '¡Se acabó el tiempo!' : sprintDone ? '¡40 líneas servidas!' : '¡Se te quemaron!';
     ovText.textContent = (sprintDone ? `Tiempo: ${fmtT(gameTime)}. ` : '') + `Has servido ${lines} ${lines === 1 ? 'línea' : 'líneas'} y ${fmt(score)} puntos.` + (newRecord ? ' ¡Nuevo récord!' : '');
     ovBtn.textContent = 'Otra ronda';
+    if (mode === 'duo') {
+      ovTitle.textContent = won ? '¡Has ganado!' : 'Gana el rival';
+      ovText.textContent = `Rival de nivel ${riv.lv} · ${fmtT(gameTime)}. Mandaste ${sentN} filas y recibiste ${riv.sent}.` + (newRecord ? ' ¡Nunca habías ganado a uno tan alto!' : '');
+      if (won && startLevel < MAX_START) { setStart(startLevel + 1); ovBtn.textContent = 'Siguiente rival'; }
+    }
   }
   try { ovBtn.focus({ preventScroll: true }); } catch (e) {}
 }
 const fmt = n => n.toLocaleString('es-ES');
 function updateHUD() {
   elScore.textContent = fmt(score); elLines.textContent = fmt(lines) + (mode === 'spr' ? ' / 40' : ''); elLevel.textContent = level;
-  elBest.textContent = mode === 'spr' ? (best ? fmtT(3600000 - best) : '—') : fmt(best);
+  elBest.textContent = mode === 'spr' ? (best ? fmtT(3600000 - best) : '—') : mode === 'duo' ? (best ? 'Rival ' + best : '—') : fmt(best);
   $('tmBox').hidden = mode === 'mar'; $('tmLbl').textContent = mode === 'ult' ? 'Tiempo' : 'Crono';
   hudDirty = false;
 }
@@ -706,7 +823,10 @@ const gravityMs = lv => Math.max(2, Math.pow(Math.max(0.05, 0.8 - (lv - 1) * 0.0
 
 function update(dt) {
   if (state !== 'playing') return;
-  if (mode !== 'mar') {
+  if (mode === 'duo') {
+    gameTime += dt; const txt = fmtT(gameTime), el = $('tm'); if (el.textContent !== txt) el.textContent = txt;
+    riv.acc += dt; const ms = rivMs(riv.lv) * Math.max(.5, 1 - gameTime / 600000); if (riv.acc >= ms) { riv.acc = 0; rivStep(); if (state !== 'playing') return; }
+  } else if (mode !== 'mar') {
     gameTime += dt;
     const shown = mode === 'ult' ? Math.max(0, 120000 - gameTime) : gameTime, txt = fmtT(shown), el = $('tm');
     if (el.textContent !== txt) el.textContent = txt;
@@ -841,13 +961,13 @@ cv.addEventListener('pointercancel', () => { gest = null; });
 $('holdPanel').addEventListener('click', () => { if (state === 'playing' && !clearing) doHold(); });
 $('sndBtn').addEventListener('click', () => setSound(!sound));
 setSound(sound);
-ovBtn.addEventListener('click', () => { if (ovBtn.dataset.kind === 'pause') resume(); else newGame(); });
+let overAt = -1e9;
+ovBtn.addEventListener('click', () => { if (ovBtn.dataset.kind === 'over' && performance.now() - overAt < 700) return; if (ovBtn.dataset.kind === 'pause') resume(); else newGame(); });
 $('pauseBtn').addEventListener('click', () => { if (state === 'playing') pause(); else if (state === 'paused') resume(); });
 
 // ---------- arranque ----------
-setMode(mode);
 demoBoard(); refill();
-ovBtn.dataset.kind = 'start';
+ovBtn.dataset.kind = 'start'; setMode(mode);
 window.addEventListener('resize', queueLayout);
 if ('ResizeObserver' in window) new ResizeObserver(queueLayout).observe(stage);
 mq.addEventListener && mq.addEventListener('change', queueLayout);
