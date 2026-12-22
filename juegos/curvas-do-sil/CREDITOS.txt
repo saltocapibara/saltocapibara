@@ -1,0 +1,19 @@
+CURVAS DO SIL. Recursos gráficos de terceros
+
+Coches (geometría simplificada y materiales modificados)
+- Raposo: "Car Concept", Khronos Group, glTF Sample Assets. CC BY 4.0. https://github.com/KhronosGroup/glTF-Sample-Assets
+- Vagalume: malla de berlina del simulador Webots, Cyberbotics. CC BY 4.0. Sin logotipos. https://github.com/cyberbotics/webots
+- Xabaril ("Rally-Raid") y Centella ("Endurance"): drcollect, collect-cars. CC BY 4.0. https://github.com/drcollect/collect-cars
+Licencia: https://creativecommons.org/licenses/by/4.0/
+
+Público (imágenes generadas a partir de los modelos)
+- Nathan Koenig / Open Source Robotics Foundation, gazebo_models. CC BY 3.0. https://github.com/osrf/gazebo_models
+Licencia: https://creativecommons.org/licenses/by/3.0/
+
+Árboles: ez-tree, Daniel Greenheck. Licencia MIT. https://github.com/dgreenheck/ez-tree
+Texturas y cielos: Poly Haven. CC0. https://polyhaven.com
+Ondas del agua y motor 3D: three.js. Licencia MIT. https://github.com/mrdoob/three.js
+
+Textos de la licencia MIT: Copyright (c) Daniel Greenheck; Copyright (c) 2010-2021 three.js authors.
+Se concede permiso, de forma gratuita, a cualquier persona que obtenga una copia de este software para usarlo sin
+restricción, siempre que se incluyan este aviso de copyright y este permiso. EL SOFTWARE SE ENTREGA "TAL CUAL", SIN GARANTÍA.
